@@ -255,6 +255,12 @@ mod platform {
                     continue;
                 }
 
+                // Pre-create the next listening pipe instance BEFORE serving/closing the
+                // current client so NPFS never has a zero-instance gap between rapid requests.
+                if run_flag.load(Ordering::SeqCst) {
+                    next_handle = create_secured_pipe(&pipe_name, false).ok();
+                }
+
                 // Wrap handle in std::fs::File for safe buffered line I/O
                 let file = unsafe { std::fs::File::from_raw_handle(handle as *mut _) };
                 let mut reader = BufReader::new(&file);
@@ -277,6 +283,11 @@ mod platform {
                 }
                 drop(file);
             }
+            if let Some(h) = next_handle.take() {
+                unsafe {
+                    CloseHandle(h);
+                }
+            }
         });
 
         Ok(LocalMcpServerHandle {
@@ -287,7 +298,30 @@ mod platform {
     }
 
     pub fn send_single_request(pipe_name: &str, json_line: &str) -> io::Result<Option<String>> {
-        let mut file = OpenOptions::new().read(true).write(true).open(pipe_name)?;
+        let mut last_err = None;
+        let mut file_opt = None;
+        for _ in 0..25 {
+            match OpenOptions::new().read(true).write(true).open(pipe_name) {
+                Ok(f) => {
+                    file_opt = Some(f);
+                    break;
+                }
+                Err(e) => {
+                    let code = e.raw_os_error().unwrap_or(0);
+                    // ERROR_PIPE_BUSY (231) or transient ERROR_FILE_NOT_FOUND (2) during handover
+                    if code == 231 || code == 2 {
+                        last_err = Some(e);
+                        thread::sleep(std::time::Duration::from_millis(5));
+                        continue;
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        let mut file = match file_opt {
+            Some(f) => f,
+            None => return Err(last_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Named pipe unavailable"))),
+        };
         if json_line.is_empty() {
             return Ok(None);
         }
