@@ -314,6 +314,7 @@ pub fn inject_text_safely(
 
 /// Guarded 4-second undo: only sends `Ctrl+Z` if still within 4s, target HWND/PID/focus unchanged,
 /// and no user keyboard/mouse activity occurred since insertion.
+#[allow(dead_code)]
 pub fn guarded_undo(target: &ForegroundTarget, inserted_at: Instant, tick_at_insert: u32) -> bool {
     if inserted_at.elapsed() > Duration::from_secs(4) {
         return false;

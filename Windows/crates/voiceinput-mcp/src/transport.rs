@@ -150,11 +150,17 @@ mod platform {
             let sddl = String::from_utf16_lossy(std::slice::from_raw_parts(sddl_ptr, len));
             LocalFree(sddl_ptr as *mut _);
 
-            if !sddl.contains(&user_sid)
+            let matches_current_user = sddl.contains(&format!(";;;{})", user_sid))
+                || (user_sid.ends_with("-500") && sddl.contains(";;;LA)"));
+            let ace_count = sddl.matches("(A;").count();
+            if !sddl.starts_with("D:P(")
+                || ace_count != 1
+                || !matches_current_user
                 || sddl.contains(";WD)")
                 || sddl.contains(";BU)")
                 || sddl.contains(";AU)")
                 || sddl.contains(";AN)")
+                || sddl.contains(";BA)")
             {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
