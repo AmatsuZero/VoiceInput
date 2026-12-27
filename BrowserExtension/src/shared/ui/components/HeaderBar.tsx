@@ -1,6 +1,7 @@
 import React from 'react';
 import type { AgentInfo } from '../../protocol/schema';
 import type { TransportStatus } from '../../protocol/transport';
+import brandIcon from '../../../../assets/icons/icon-48.png';
 
 interface HeaderBarProps {
   connection: TransportStatus;
@@ -43,7 +44,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   return (
     <header className="vi-header">
       <div className="vi-brand">
-        <span className="vi-logo">V</span>
+        <img
+          className="vi-logo"
+          src={brandIcon}
+          alt="VoiceInput"
+          width={22}
+          height={22}
+        />
         <div className="vi-title-wrap">
           <span className="vi-title">VoiceInput 助手</span>
           <span className="vi-conn" data-testid="connection-label">
