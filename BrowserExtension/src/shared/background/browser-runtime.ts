@@ -1,9 +1,9 @@
-import type { TabExecutionAdapter, TabMeta, ContentExecResult } from './command-router';
-import type { ServiceCoordinator } from './service-coordinator';
-import type { RuntimeUiMessage } from '../ui/bridge';
 import type { ElementRiskHint } from '../policy/policy-engine';
-import type { AtomicActionName } from '../protocol/schema';
 import type { NativeRuntimeLike } from '../protocol/native-transport';
+import type { AtomicActionName } from '../protocol/schema';
+import type { RuntimeUiMessage } from '../ui/bridge';
+import type { ContentExecResult, TabExecutionAdapter, TabMeta } from './command-router';
+import type { ServiceCoordinator } from './service-coordinator';
 
 export function createBrowserNativeRuntime(): NativeRuntimeLike | null {
   if (typeof chrome === 'undefined' || typeof chrome.runtime?.connectNative !== 'function') {
@@ -111,17 +111,13 @@ export function createWebExtensionTabAdapter(): TabExecutionAdapter {
 
     async captureVisibleTab(windowId) {
       return new Promise<string>((resolve, reject) => {
-        chrome.tabs.captureVisibleTab(
-          windowId,
-          { format: 'jpeg', quality: 65 },
-          (dataUrl) => {
-            if (chrome.runtime.lastError || !dataUrl) {
-              reject(new Error(chrome.runtime.lastError?.message ?? '截图失败'));
-            } else {
-              resolve(dataUrl);
-            }
-          },
-        );
+        chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 65 }, (dataUrl) => {
+          if (chrome.runtime.lastError || !dataUrl) {
+            reject(new Error(chrome.runtime.lastError?.message ?? '截图失败'));
+          } else {
+            resolve(dataUrl);
+          }
+        });
       });
     },
 
@@ -182,7 +178,9 @@ export function registerBackgroundUiHandlers(
         case 'ui.accept_disclaimer':
           return coordinator.acceptDisclaimer();
         case 'ui.update_settings':
-          return coordinator.updateSettings((msg as Extract<RuntimeUiMessage, { type: 'ui.update_settings' }>).patch);
+          return coordinator.updateSettings(
+            (msg as Extract<RuntimeUiMessage, { type: 'ui.update_settings' }>).patch,
+          );
         case 'ui.reconnect':
           return coordinator.connect();
         case 'ui.confirm_pair': {
@@ -192,32 +190,40 @@ export function registerBackgroundUiHandlers(
         }
         case 'ui.respond_external_request': {
           const m = msg as Extract<RuntimeUiMessage, { type: 'ui.respond_external_request' }>;
-          const activeTab = sender.tab?.id
-            ? {
-                tabId: sender.tab.id,
-                windowId: sender.tab.windowId ?? m.windowId ?? 0,
-                url: sender.tab.url ?? '',
-                title: sender.tab.title ?? '',
-              }
-            : undefined;
+          const senderIsWebTab = Boolean(
+            sender.tab?.id && sender.tab.url && /^https?:\/\//i.test(sender.tab.url),
+          );
+          const activeTab =
+            senderIsWebTab && sender.tab?.id
+              ? {
+                  tabId: sender.tab.id,
+                  windowId: sender.tab.windowId ?? m.windowId ?? 0,
+                  url: sender.tab.url ?? '',
+                  title: sender.tab.title ?? '',
+                }
+              : undefined;
           return coordinator.respondExternalRequest(m.taskId, m.accepted, {
-            windowId: sender.tab?.windowId ?? m.windowId,
+            windowId: (senderIsWebTab ? sender.tab?.windowId : undefined) ?? m.windowId,
             activeTab,
           });
         }
         case 'ui.start_task': {
           const m = msg as Extract<RuntimeUiMessage, { type: 'ui.start_task' }>;
-          const activeTab = sender.tab?.id
-            ? {
-                tabId: sender.tab.id,
-                url: sender.tab.url ?? '',
-                title: sender.tab.title ?? '',
-              }
-            : undefined;
+          const senderIsWebTab = Boolean(
+            sender.tab?.id && sender.tab.url && /^https?:\/\//i.test(sender.tab.url),
+          );
+          const activeTab =
+            senderIsWebTab && sender.tab?.id
+              ? {
+                  tabId: sender.tab.id,
+                  url: sender.tab.url ?? '',
+                  title: sender.tab.title ?? '',
+                }
+              : undefined;
           return coordinator.startTask({
             prompt: m.prompt,
             agentId: m.agentId,
-            windowId: sender.tab?.windowId ?? m.windowId,
+            windowId: (senderIsWebTab ? sender.tab?.windowId : undefined) ?? m.windowId,
             activeTab,
           });
         }
@@ -242,7 +248,7 @@ export function registerBackgroundUiHandlers(
           return true;
         }
         case 'ui.get_current_tab': {
-          if (sender.tab?.id) {
+          if (sender.tab?.id && sender.tab.url && /^https?:\/\//i.test(sender.tab.url)) {
             return {
               tabId: sender.tab.id,
               windowId: sender.tab.windowId ?? 0,

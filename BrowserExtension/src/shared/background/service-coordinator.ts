@@ -1,14 +1,18 @@
+import { checkDomainAccess, PolicyEngine } from '../policy/policy-engine';
 import {
-  createEnvelope,
-  generateId,
+  createDefaultSettings,
+  type ExtensionSettings,
+  type SettingsStore,
+} from '../policy/settings-store';
+import {
   type AnyWireEnvelope,
   type BrowserType,
+  createEnvelope,
+  generateId,
 } from '../protocol/schema';
 import type { HelperTransport, TransportStatus } from '../protocol/transport';
-import { SettingsStore, type ExtensionSettings } from '../policy/settings-store';
-import { PolicyEngine, checkDomainAccess } from '../policy/policy-engine';
-import { SessionStore, type PanelStateSnapshot } from './session-store';
 import { CommandRouter, type TabExecutionAdapter } from './command-router';
+import { type PanelStateSnapshot, SessionStore } from './session-store';
 
 export interface CoordinatorTransportFactory {
   createTransports(
@@ -26,10 +30,15 @@ export class ServiceCoordinator {
   private readonly policy: PolicyEngine;
   private readonly adapter: TabExecutionAdapter;
   private readonly transportFactory: CoordinatorTransportFactory;
-  private sessionStore!: SessionStore;
-  private commandRouter!: CommandRouter;
+  private readonly sessionStore: SessionStore;
+  private readonly commandRouter: CommandRouter;
   private activeTransport: HelperTransport | null = null;
   private initialized = false;
+  private handshakeCompleted = false;
+  private fallbackCandidates: HelperTransport[] = [];
+  private fallbackSettings: ExtensionSettings | null = null;
+  private fallbackInFlight = false;
+  private connectEpoch = 0;
 
   constructor(options: {
     browserType: BrowserType;
@@ -42,13 +51,14 @@ export class ServiceCoordinator {
     this.policy = new PolicyEngine();
     this.adapter = options.adapter;
     this.transportFactory = options.transportFactory;
+    this.sessionStore = new SessionStore(this.browserType, createDefaultSettings());
+    this.commandRouter = new CommandRouter(this.policy, this.sessionStore, this.adapter);
   }
 
   async init(): Promise<void> {
     if (this.initialized) return;
     const settings = await this.settingsStore.load();
-    this.sessionStore = new SessionStore(this.browserType, settings);
-    this.commandRouter = new CommandRouter(this.policy, this.sessionStore, this.adapter);
+    this.sessionStore.setSettings(settings);
     this.settingsStore.subscribe((next) => {
       this.sessionStore.setSettings(next);
     });
@@ -68,31 +78,85 @@ export class ServiceCoordinator {
     const settings = await this.settingsStore.load();
     this.activeTransport?.disconnect(true);
     this.activeTransport = null;
+    this.handshakeCompleted = false;
+    this.fallbackCandidates = [];
+    this.fallbackSettings = settings;
+    this.fallbackInFlight = false;
+    const epoch = ++this.connectEpoch;
 
     const candidates = this.transportFactory.createTransports(settings, {
       onMessage: (env) => {
+        if (epoch !== this.connectEpoch) return;
         void this.handleInbound(env);
       },
       onStatusChange: (status) => {
+        if (epoch !== this.connectEpoch) return;
+        if (
+          status.state === 'failed' &&
+          this.activeTransport &&
+          status.kind === this.activeTransport.kind &&
+          !this.handshakeCompleted &&
+          this.fallbackCandidates.length > 0 &&
+          !this.fallbackInFlight
+        ) {
+          void this.tryNextFallback(epoch);
+          return;
+        }
         this.sessionStore.setConnectionStatus(status);
       },
     });
 
-    for (const candidate of candidates) {
+    return this.connectFromList(candidates, settings, epoch);
+  }
+
+  private async connectFromList(
+    candidates: HelperTransport[],
+    settings: ExtensionSettings,
+    epoch: number,
+  ): Promise<boolean> {
+    for (let idx = 0; idx < candidates.length; idx += 1) {
+      if (epoch !== this.connectEpoch) return false;
+      const candidate = candidates[idx];
+      this.fallbackCandidates = candidates.slice(idx + 1);
       const ok = await candidate.connect();
+      if (epoch !== this.connectEpoch) {
+        candidate.disconnect(true);
+        return false;
+      }
       if (ok) {
         this.activeTransport = candidate;
-        await this.sendHello(settings);
-        return true;
+        this.handshakeCompleted = false;
+        try {
+          await this.sendHello(settings);
+          return true;
+        } catch {
+          candidate.disconnect(true);
+          this.activeTransport = null;
+        }
       }
     }
 
+    this.fallbackCandidates = [];
     this.sessionStore.setConnectionStatus({
       state: 'failed',
       kind: candidates.length > 0 ? candidates[candidates.length - 1].kind : null,
       lastError: '未能连接到本地 VoiceInput Helper，请确认桌面端应用已启动。',
     });
     return false;
+  }
+
+  private async tryNextFallback(epoch: number): Promise<void> {
+    if (epoch !== this.connectEpoch || this.fallbackInFlight || !this.fallbackSettings) return;
+    const remaining = this.fallbackCandidates;
+    if (remaining.length === 0) return;
+    this.fallbackInFlight = true;
+    try {
+      this.activeTransport?.disconnect(true);
+      this.activeTransport = null;
+      await this.connectFromList(remaining, this.fallbackSettings, epoch);
+    } finally {
+      this.fallbackInFlight = false;
+    }
   }
 
   private async sendHello(settings: ExtensionSettings): Promise<void> {
@@ -112,6 +176,8 @@ export class ServiceCoordinator {
   private async handleInbound(env: AnyWireEnvelope): Promise<void> {
     switch (env.type) {
       case 'hello.ack': {
+        this.handshakeCompleted = true;
+        this.fallbackCandidates = [];
         if (env.payload.pairToken) {
           await this.settingsStore.update({ pairToken: env.payload.pairToken });
         }
@@ -124,6 +190,8 @@ export class ServiceCoordinator {
         break;
       }
       case 'pair.challenge': {
+        this.handshakeCompleted = true;
+        this.fallbackCandidates = [];
         this.sessionStore.setPairingChallenge(env.payload);
         break;
       }
@@ -222,9 +290,7 @@ export class ServiceCoordinator {
       input.activeTab ??
       (await (async () => {
         const meta = await this.adapter.getActiveTab(input.windowId);
-        return meta
-          ? { tabId: meta.tabId, url: meta.url ?? '', title: meta.title ?? '' }
-          : null;
+        return meta ? { tabId: meta.tabId, url: meta.url ?? '', title: meta.title ?? '' } : null;
       })());
 
     if (!tab) {
@@ -467,7 +533,9 @@ export class ServiceCoordinator {
     }
   }
 
-  async startVoice(windowId: number): Promise<{ ok: boolean; errorCode?: string; message?: string }> {
+  async startVoice(
+    windowId: number,
+  ): Promise<{ ok: boolean; errorCode?: string; message?: string }> {
     const snap = this.sessionStore.getSnapshot();
     if (!this.activeTransport || snap.connection.state !== 'connected') {
       return { ok: false, errorCode: 'VOICE_UNAVAILABLE', message: '未连接到本地语音服务。' };
