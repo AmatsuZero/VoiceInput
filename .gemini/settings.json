@@ -1,0 +1,54 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "name": "voiceinput-session-start",
+            "type": "command",
+            "command": "node \"$GEMINI_PROJECT_DIR/scripts/harness/runtime-hook.mjs\" --agent gemini --event session-start",
+            "timeout": 10000
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command|write_file|replace|read_file",
+        "hooks": [
+          {
+            "name": "voiceinput-before-tool",
+            "type": "command",
+            "command": "node \"$GEMINI_PROJECT_DIR/scripts/harness/runtime-hook.mjs\" --agent gemini --event pre-tool",
+            "timeout": 10000
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": "write_file|replace",
+        "hooks": [
+          {
+            "name": "voiceinput-after-tool",
+            "type": "command",
+            "command": "node \"$GEMINI_PROJECT_DIR/scripts/harness/runtime-hook.mjs\" --agent gemini --event post-tool",
+            "timeout": 15000
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "name": "voiceinput-after-agent",
+            "type": "command",
+            "command": "node \"$GEMINI_PROJECT_DIR/scripts/harness/runtime-hook.mjs\" --agent gemini --event stop",
+            "timeout": 30000
+          }
+        ]
+      }
+    ]
+  }
+}

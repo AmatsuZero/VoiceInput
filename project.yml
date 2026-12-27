@@ -5,6 +5,7 @@ options:
     macOS: "26.0"
   xcodeVersion: "27.3"
   createIntermediateGroups: true
+  postGenCommand: ./scripts/harness/xcode-worktree-setup.sh
 
 packages:
   VoiceInputCore:
@@ -20,6 +21,13 @@ settings:
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "1B66D4C11A543CD16F44E1432A7502A7DE270B19"
     DEVELOPMENT_TEAM: PPV4JP2JKT
+    COMPILATION_CACHE_ENABLE_CACHING: YES
+    COMPILATION_CACHE_CAS_PATH: $(PROJECT_DIR)/DerivedData/CompilationCache.noindex
+    SWIFT_ENABLE_PREFIX_MAPPING: YES
+    SWIFT_ENABLE_PROJECT_PREFIX_MAPPING: YES
+    MODULE_CACHE_DIR: $(PROJECT_DIR)/DerivedData/ModuleCache.noindex
+    SDK_EXPLICIT_MODULES_OUTPUT_PATH: $(PROJECT_DIR)/DerivedData/SDKExplicitPrecompiledModules
+    SDK_STAT_CACHE_DIR: $(PROJECT_DIR)/DerivedData
 
 targets:
   voiceinput-mcp:

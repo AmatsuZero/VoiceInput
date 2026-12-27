@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)"
+BRANCH="$(git symbolic-ref --short HEAD 2>/dev/null || echo "")"
+
+if [[ "$BRANCH" == "main" && -x "${REPO_ROOT}/scripts/harness/worktree-cleanup.sh" ]]; then
+  "${REPO_ROOT}/scripts/harness/worktree-cleanup.sh" --from-hook || true
+fi

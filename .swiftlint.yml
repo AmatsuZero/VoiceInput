@@ -1,0 +1,42 @@
+# VoiceInput Swift 6.0 SwiftLint configuration
+# Tuned for pragmatic strictness without noisy legacy false positives.
+
+included:
+  - App
+  - MCPBridge
+  - Packages/VoiceInputCore/Sources
+  - Packages/VoiceInputCore/Tests
+  - Tests
+
+excluded:
+  - DerivedData
+  - Build
+  - .build
+  - .worktrees
+  - Packages/VoiceInputCore/Sources/CRNNoise
+
+disabled_rules:
+  - trailing_comma
+  - identifier_name
+  - line_length
+  - type_body_length
+  - file_length
+  - function_body_length
+  - cyclomatic_complexity
+  - nesting
+  - large_tuple
+  - todo
+  - multiple_closures_with_trailing_closure
+  - opening_brace
+  - function_parameter_count
+
+opt_in_rules:
+  - empty_count
+  - redundant_nil_coalescing
+  - sorted_imports
+
+force_cast: warning
+force_try: warning
+trailing_whitespace:
+  ignores_empty_lines: true
+  ignores_comments: true

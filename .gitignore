@@ -7,6 +7,9 @@
 .superpowers/
 .worktrees/
 
+# Local developer Agent overrides
+AGENTS.override.md
+
 # Node / WebExtension builds
 node_modules/
 dist/
@@ -26,6 +29,11 @@ build/
 *.xcworkspace
 *.xcuserdata/
 *.xcuserstate
+/Build/
+
+# Rust & C/C++ local build outputs
+target/
+cmake-build-*/
 
 # Local ML models & weights cache
 Models/

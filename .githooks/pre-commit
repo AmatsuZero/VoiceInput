@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+GIT_DIR="$(git rev-parse --git-dir)"
+BRANCH="$(git symbolic-ref --short HEAD 2>/dev/null || echo "")"
+
+# Main branch direct-commit guard (allow active merge commits or explicit ALLOW_MAIN_COMMIT=1).
+if [[ "$BRANCH" == "main" && ! -f "${GIT_DIR}/MERGE_HEAD" && "${ALLOW_MAIN_COMMIT:-0}" != "1" ]]; then
+  cat >&2 <<'EOF'
+[harness:pre-commit] Direct commits on `main` are blocked.
+Develop inside an isolated worktree:
+  make worktree-new NAME=<kebab-slug>
+For an authorized emergency hotfix on main, re-run with:
+  ALLOW_MAIN_COMMIT=1 git commit ...
+EOF
+  exit 1
+fi
+
+if [[ -x "${REPO_ROOT}/scripts/harness/check-staged.sh" ]]; then
+  "${REPO_ROOT}/scripts/harness/check-staged.sh"
+fi

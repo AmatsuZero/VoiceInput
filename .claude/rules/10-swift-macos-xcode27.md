@@ -1,0 +1,1 @@
+../../.agents/rules/10-swift-macos-xcode27.md

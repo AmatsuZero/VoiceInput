@@ -6,6 +6,9 @@
   "description": "VoiceInput cross-browser (Chrome / Edge + Safari + Firefox) natural-language automation extension",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "lint": "biome check",
+    "format": "biome check --write",
+    "format:check": "biome format",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:unit": "vitest run tests/unit",
@@ -23,6 +26,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.2.0",
     "@types/chrome": "^0.0.312",
