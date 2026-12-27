@@ -252,7 +252,21 @@ function isSensitivePath(p) {
 
 function toRepoRelative(filePath, repoRoot) {
   const abs = path.isAbsolute(filePath) ? filePath : path.resolve(repoRoot, filePath);
-  const realAbs = fs.existsSync(abs) ? canonDir(abs) : path.resolve(abs);
+  let realAbs;
+  if (fs.existsSync(abs)) {
+    realAbs = canonDir(abs);
+  } else {
+    // Canonicalize nearest existing parent dir (handles macOS /var -> /private/var for new files).
+    const tail = [];
+    let cur = path.resolve(abs);
+    while (!fs.existsSync(cur)) {
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      tail.unshift(path.basename(cur));
+      cur = parent;
+    }
+    realAbs = path.join(fs.existsSync(cur) ? canonDir(cur) : cur, ...tail);
+  }
   const rel = path.relative(repoRoot, realAbs);
   return { abs: realAbs, rel: normPath(rel), outside: rel.startsWith('..') || path.isAbsolute(rel) };
 }
