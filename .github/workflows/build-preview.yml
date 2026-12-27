@@ -11,6 +11,7 @@ on:
       - 'Packages/**'
       - 'Resources/**'
       - 'BrowserExtension/**'
+      - 'BrowserBridge/**'
       - 'project.yml'
       - '.github/workflows/build-preview.yml'
 
@@ -19,12 +20,13 @@ permissions:
 
 concurrency:
   group: build-preview-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build-extensions:
-    name: Build Browser Extensions (Chrome / Edge / Safari MV3)
+    name: Build Browser Extensions (Chrome / Edge + Firefox + Safari MV3)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,30 +34,36 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 12
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: BrowserExtension/pnpm-lock.yaml
 
-      - name: Install, verify, and build extensions
+      - name: Install, verify, and build all 3 browser extensions
         working-directory: BrowserExtension
         run: |
           pnpm install --frozen-lockfile
           pnpm typecheck
           pnpm test
           pnpm build:all
+          node scripts/verify-contracts.mjs
 
       - name: Package browser extension archives
         working-directory: BrowserExtension
         run: |
-          mkdir -p out/VoiceInput-Chrome-Edge-Extension out/VoiceInput-Safari-Extension-MV3
+          mkdir -p \
+            out/VoiceInput-Chrome-Edge-Extension \
+            out/VoiceInput-Firefox-Extension \
+            out/VoiceInput-Safari-Extension-MV3
           cp -R dist/chrome-mv3/. out/VoiceInput-Chrome-Edge-Extension/
+          cp -R dist/firefox-mv3/. out/VoiceInput-Firefox-Extension/
           cp -R dist/safari-mv3/. out/VoiceInput-Safari-Extension-MV3/
           (cd out && zip -rq VoiceInput-Chrome-Edge-Extension.zip VoiceInput-Chrome-Edge-Extension)
+          (cd out && zip -rq VoiceInput-Firefox-Extension.zip VoiceInput-Firefox-Extension)
           (cd out && zip -rq VoiceInput-Safari-Extension-MV3.zip VoiceInput-Safari-Extension-MV3)
           ls -lh out/*.zip
 
@@ -67,6 +75,14 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Upload Firefox Extension Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceInput-Firefox-Extension
+          path: BrowserExtension/out/VoiceInput-Firefox-Extension.zip
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload Safari MV3 Bundle Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -75,9 +91,44 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  build-bridge:
+    name: Build Cross-Platform BrowserBridge (Windows / macOS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: BrowserBridge/go.mod
+          cache: true
+          cache-dependency-path: BrowserBridge/go.sum
+
+      - name: Build zero-CGO BrowserBridge binaries
+        working-directory: BrowserBridge
+        run: |
+          make build-darwin build-windows
+          mkdir -p out/VoiceInput-BrowserBridge-Windows
+          cp dist/windows-amd64/voiceinput-bridge.exe out/VoiceInput-BrowserBridge-Windows/voiceinput-bridge-amd64.exe
+          cp dist/windows-arm64/voiceinput-bridge.exe out/VoiceInput-BrowserBridge-Windows/voiceinput-bridge-arm64.exe
+          cp -R platform/windows/. out/VoiceInput-BrowserBridge-Windows/
+          (cd out && zip -rq VoiceInput-BrowserBridge-Windows.zip VoiceInput-BrowserBridge-Windows)
+          ls -lh out/*.zip
+
+      - name: Upload Windows BrowserBridge Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceInput-BrowserBridge-Windows
+          path: BrowserBridge/out/VoiceInput-BrowserBridge-Windows.zip
+          if-no-files-found: error
+          retention-days: 30
+
   build-macos:
     name: Build Unsigned macOS App & Safari Extension (arm64)
     runs-on: macos-26
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -86,17 +137,19 @@ jobs:
         run: |
           sw_vers
           uname -m
-          xcode-select -p
           xcodebuild -version
-          ls -la /Applications | grep -i xcode || true
+          swift --version
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
 
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
 
-      - name: Build unsigned ad-hoc VoiceInput.app (Release arm64)
+      - name: Build unsigned VoiceInput.app (Release arm64)
         run: |
           xcodebuild \
             -project VoiceInput.xcodeproj \
@@ -104,10 +157,9 @@ jobs:
             -configuration Release \
             -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath build/DerivedData \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             ENABLE_HARDENED_RUNTIME=NO \
             build
@@ -121,7 +173,6 @@ jobs:
             codesign --force --sign - "$APP_PATH/Contents/MacOS/voiceinput-mcp"
           fi
           codesign --force --deep --sign - "$APP_PATH"
-          codesign --verify --deep --strict "$APP_PATH" || true
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" build/out/VoiceInput-macOS-arm64-unsigned.zip
           ls -lh build/out/VoiceInput-macOS-arm64-unsigned.zip
 
@@ -136,12 +187,14 @@ jobs:
       - name: Setup pnpm for Safari Web Extension wrapper
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 12
 
       - name: Setup Node.js for Safari Web Extension wrapper
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: BrowserExtension/pnpm-lock.yaml
 
       - name: Build unsigned Safari Web Extension macOS wrapper app
         working-directory: BrowserExtension
@@ -157,10 +210,9 @@ jobs:
             -configuration Release \
             -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath safari-xcode/DerivedData \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             ENABLE_HARDENED_RUNTIME=NO \
             build
@@ -181,9 +233,10 @@ jobs:
 
   publish-preview-release:
     name: Publish Rolling Public Preview Release
-    needs: [build-extensions, build-macos]
+    needs: [build-extensions, build-bridge, build-macos]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -216,20 +269,23 @@ jobs:
 
           cat > /tmp/release_notes.md <<EOF
           > **Prototype Build / 未签名原型体验包** — Built automatically from commit \`${SHORT_SHA}\` (${BUILD_DATE}).
-          > These binaries use ad-hoc signing only (not notarized by Apple).
+          > Binaries are ad-hoc signed only (not Apple-notarized).
 
-          ### Downloads / 下载说明
+          ### Packages / 包含安装包
 
           - **\`VoiceInput-macOS-arm64-unsigned.zip\`** — Native macOS App (Apple Silicon, macOS 26+).
-            Unzip, drag \`VoiceInput.app\` to \`/Applications\`, then run \`xattr -cr /Applications/VoiceInput.app\` (or Right-Click → Open) to bypass macOS Gatekeeper for unsigned prototypes.
-          - **\`VoiceInput-Chrome-Edge-Extension.zip\`** — Chrome / Edge / Brave / Arc (Manifest V3).
+            Unzip, move \`VoiceInput.app\` to \`/Applications\`, then run \`xattr -cr /Applications/VoiceInput.app\` (or Right-Click → Open) to open this unsigned prototype.
+          - **\`VoiceInput-Chrome-Edge-Extension.zip\`** — Chrome / Edge / Brave / Arc Extension (MV3).
             Unzip, open \`chrome://extensions\` or \`edge://extensions\`, enable **Developer mode**, and click **Load unpacked**.
           - **\`VoiceInput-Safari-Extension-macOS-unsigned.zip\`** — Safari Web Extension wrapper app (macOS, unsigned).
-            Unzip and launch once, then enable **Allow Unsigned Extensions** in Safari Developer settings and turn on VoiceInput in Safari Extensions.
-          - **\`VoiceInput-Safari-Extension-MV3.zip\`** — Raw Safari MV3 web extension bundle for custom Xcode conversion.
-          - **\`SHA256SUMS.txt\`** — Checksums for all packages.
+            Unzip, launch once, enable **Allow Unsigned Extensions** in Safari Developer settings, then enable VoiceInput in Safari Extensions.
+          - **\`VoiceInput-Firefox-Extension.zip\`** — Firefox Extension (MV3).
+            Load via \`about:debugging#/runtime/this-firefox\` → **Load Temporary Add-on** (select \`manifest.json\`).
+          - **\`VoiceInput-Safari-Extension-MV3.zip\`** — Raw Safari MV3 web extension bundle.
+          - **\`VoiceInput-BrowserBridge-Windows.zip\`** — Windows zero-CGO BrowserBridge binaries (amd64 + arm64) & Native Messaging manifests.
+          - **\`SHA256SUMS.txt\`** — SHA-256 checksums for all archives.
 
-          _GitHub Actions Artifacts are also retained on the corresponding workflow run._
+          _All archives are also uploaded as GitHub Actions Artifacts on the workflow run._
           EOF
 
           if gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
