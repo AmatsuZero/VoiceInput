@@ -11,13 +11,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/daubert/voiceinput/browser-bridge/internal/agent"
 	"github.com/daubert/voiceinput/browser-bridge/internal/config"
 	"github.com/daubert/voiceinput/browser-bridge/internal/control"
 	"github.com/daubert/voiceinput/browser-bridge/internal/driver"
 	"github.com/daubert/voiceinput/browser-bridge/internal/gateway"
 	"github.com/daubert/voiceinput/browser-bridge/internal/lifecycle"
 	"github.com/daubert/voiceinput/browser-bridge/internal/logging"
-	"github.com/daubert/voiceinput/browser-bridge/internal/agent"
 	"github.com/daubert/voiceinput/browser-bridge/internal/mcpserver"
 	"github.com/daubert/voiceinput/browser-bridge/internal/protocol"
 	"github.com/daubert/voiceinput/browser-bridge/internal/safety"
@@ -313,6 +313,9 @@ func runDaemon(args []string) int {
 	if err := lock.WriteRuntime(rtInfo); err != nil {
 		logger.Warn("write_runtime_failed", map[string]any{"component": "daemon", "reason": err.Error()})
 	}
+	if err := pairingMgr.PublishSafariRuntime(boundPort); err != nil {
+		logger.Warn("publish_safari_runtime_failed", map[string]any{"component": "daemon", "reason": err.Error()})
+	}
 
 	logger.Info("daemon_ready", map[string]any{
 		"component": "daemon",
@@ -362,8 +365,19 @@ func (a *daemonApp) Health(_ context.Context) (control.HealthResult, error) {
 	runtime.ReadMemStats(&ms)
 	st, _ := a.lifecycleStore.Load()
 	connCount := 0
+	var browsers []control.ConnectedBrowserSummary
 	if a.gwServer != nil {
-		connCount = a.gwServer.Registry().Count()
+		list := a.gwServer.Registry().List()
+		connCount = len(list)
+		browsers = make([]control.ConnectedBrowserSummary, 0, len(list))
+		for _, c := range list {
+			browsers = append(browsers, control.ConnectedBrowserSummary{
+				ClientInstanceID: c.ClientInstanceID,
+				BrowserType:      c.BrowserType,
+				Transport:        c.Transport,
+				ExtensionVersion: c.ExtensionVersion,
+			})
+		}
 	}
 	return control.HealthResult{
 		OK:              true,
@@ -374,6 +388,7 @@ func (a *daemonApp) Health(_ context.Context) (control.HealthResult, error) {
 		RSSBytes:        ms.Sys,
 		VoiceAvailable:  a.voiceAvailable(),
 		ConnectedCount:  connCount,
+		Browsers:        browsers,
 		ActiveTask:      a.leases.ActiveSummary(),
 		AvailableAgents: a.availableAgents(),
 		CircuitBreaker:  st.CircuitBreaker,

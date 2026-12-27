@@ -30,6 +30,11 @@ const WS = requireFromExt('ws') as typeof import('ws').default;
 // Import real BrowserExtension production modules directly!
 import { ServiceCoordinator } from '../../../BrowserExtension/src/shared/background/service-coordinator.ts';
 import { LocalWSTransport, type WebSocketLike } from '../../../BrowserExtension/src/shared/protocol/ws-transport.ts';
+import {
+  NativeMessagingTransport,
+  type NativePortLike,
+  type NativeRuntimeLike,
+} from '../../../BrowserExtension/src/shared/protocol/native-transport.ts';
 import { SettingsStore, createChromeStorageBackend, type StorageBackend } from '../../../BrowserExtension/src/shared/policy/settings-store.ts';
 import type { TabExecutionAdapter, TabMeta } from '../../../BrowserExtension/src/shared/background/command-router.ts';
 import { ActionExecutor } from '../../../BrowserExtension/src/shared/dom-engine/action-executor.ts';
@@ -40,8 +45,16 @@ const FAKE_AGENT_SCRIPT = path.resolve(__dirname, 'fake-claude-agent.mjs');
 const TINY_JPEG_DATA_URL =
   'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==';
 
-function wrapNodeWS(url: string, origin = 'chrome-extension://voiceinputp2pextensionid'): WebSocketLike {
-  const sock = new WS(url, { headers: { Origin: origin } });
+function wrapNodeWS(
+  url: string,
+  origin: string | null = 'chrome-extension://voiceinputp2pextensionid',
+  extraHeaders: Record<string, string> = {},
+): WebSocketLike {
+  const headers: Record<string, string> = { ...extraHeaders };
+  if (origin !== null) {
+    headers.Origin = origin;
+  }
+  const sock = new WS(url, { headers });
   const wrapper: WebSocketLike = {
     get readyState() {
       return sock.readyState;
@@ -64,6 +77,84 @@ function wrapNodeWS(url: string, origin = 'chrome-extension://voiceinputp2pexten
     wrapper.onclose?.({ code, reason: reason ? reason.toString('utf8') : '' }),
   );
   return wrapper;
+}
+
+function createRealNativeHostRuntime(
+  bridgeBin: string,
+  bridgeDir: string,
+  controlSock: string,
+): { runtime: NativeRuntimeLike; closeAll: () => void } {
+  const procs: ChildProcess[] = [];
+  const runtime: NativeRuntimeLike = {
+    connectNative(_hostName: string): NativePortLike {
+      const proc = spawn(
+        bridgeBin,
+        ['native-host', '--bridge-dir', bridgeDir, '--control-sock', controlSock],
+        { stdio: ['pipe', 'pipe', 'pipe'] },
+      );
+      procs.push(proc);
+
+      const msgListeners: Array<(msg: unknown) => void> = [];
+      const discListeners: Array<() => void> = [];
+      let acc = Buffer.alloc(0);
+
+      // Decode WebExtension Native Messaging 4-byte little-endian length-prefixed JSON frames
+      proc.stdout!.on('data', (chunk: Buffer) => {
+        acc = Buffer.concat([acc, chunk]);
+        while (acc.length >= 4) {
+          const len = acc.readUInt32LE(0);
+          if (acc.length < 4 + len) break;
+          const body = acc.subarray(4, 4 + len).toString('utf8');
+          acc = acc.subarray(4 + len);
+          try {
+            const parsed = JSON.parse(body);
+            for (const cb of msgListeners) cb(parsed);
+          } catch {
+            // ignore malformed frame
+          }
+        }
+      });
+
+      proc.on('exit', () => {
+        for (const cb of discListeners) cb();
+      });
+
+      return {
+        postMessage(message: unknown) {
+          const payload = Buffer.from(JSON.stringify(message), 'utf8');
+          const header = Buffer.alloc(4);
+          header.writeUInt32LE(payload.length, 0);
+          proc.stdin!.write(Buffer.concat([header, payload]));
+        },
+        disconnect() {
+          try {
+            proc.stdin!.end();
+          } catch {
+            // ignore
+          }
+          if (!proc.killed) proc.kill('SIGTERM');
+        },
+        onMessage: {
+          addListener(cb) {
+            msgListeners.push(cb);
+          },
+        },
+        onDisconnect: {
+          addListener(cb) {
+            discListeners.push(cb);
+          },
+        },
+      };
+    },
+  };
+  return {
+    runtime,
+    closeAll: () => {
+      for (const p of procs) {
+        if (!p.killed) p.kill('SIGTERM');
+      }
+    },
+  };
 }
 
 async function controlRPC<T = unknown>(
@@ -114,16 +205,26 @@ async function waitFor<T>(
 
 class RealDomTabAdapter implements TabExecutionAdapter {
   private tabs = new Map<number, TabMeta>();
-  private activeTabId = 101;
-  private nextTabId = 102;
+  private activeTabId: number;
+  private nextTabId: number;
+  private readonly defaultWindowId: number;
   readonly executor = new ActionExecutor();
+  readonly executedActions: string[] = [];
 
-  constructor() {
-    this.tabs.set(101, {
-      tabId: 101,
-      windowId: 1,
-      url: 'https://www.douyin.com/user/mrbeast',
-      title: 'MrBeast - 抖音',
+  constructor(
+    initialTabId = 101,
+    windowId = 1,
+    initialUrl = 'https://www.douyin.com/user/mrbeast',
+    initialTitle = 'MrBeast - 抖音',
+  ) {
+    this.activeTabId = initialTabId;
+    this.nextTabId = initialTabId + 1;
+    this.defaultWindowId = windowId;
+    this.tabs.set(initialTabId, {
+      tabId: initialTabId,
+      windowId,
+      url: initialUrl,
+      title: initialTitle,
     });
   }
 
@@ -135,7 +236,7 @@ class RealDomTabAdapter implements TabExecutionAdapter {
     return this.tabs.get(this.activeTabId) ?? null;
   }
 
-  async openTab(url: string, windowId = 1): Promise<TabMeta> {
+  async openTab(url: string, windowId = this.defaultWindowId): Promise<TabMeta> {
     const id = this.nextTabId++;
     const meta: TabMeta = { tabId: id, windowId, url, title: `Opened: ${url}` };
     this.tabs.set(id, meta);
@@ -149,7 +250,10 @@ class RealDomTabAdapter implements TabExecutionAdapter {
 
   async closeTab(tabId: number): Promise<void> {
     this.tabs.delete(tabId);
-    if (this.activeTabId === tabId) this.activeTabId = 101;
+    if (this.activeTabId === tabId) {
+      const first = this.tabs.keys().next();
+      if (!first.done) this.activeTabId = first.value;
+    }
   }
 
   async navigateTab(tabId: number, url: string): Promise<void> {
@@ -172,6 +276,7 @@ class RealDomTabAdapter implements TabExecutionAdapter {
     action: Parameters<TabExecutionAdapter['executeInTab']>[1],
     params: Record<string, unknown>,
   ) {
+    this.executedActions.push(action);
     return this.executor.execute(action, params);
   }
 }
@@ -182,6 +287,7 @@ describe('VoiceInput Real P2P: BrowserExtension (main) <-> voiceinput-bridge (Go
   let daemonProc: ChildProcess;
   let wsPort: number;
   let controlSock: string;
+  let appGroupDir: string;
   let storage: StorageBackend;
   let settingsStore: SettingsStore;
   let adapter: RealDomTabAdapter;
@@ -204,7 +310,7 @@ describe('VoiceInput Real P2P: BrowserExtension (main) <-> voiceinput-bridge (Go
 
     controlSock = path.join(tmpDir, 'control.sock');
     const logDir = path.join(tmpDir, 'logs');
-    const appGroupDir = path.join(tmpDir, 'appgroup');
+    appGroupDir = path.join(tmpDir, 'appgroup');
     fs.mkdirSync(logDir, { recursive: true });
     fs.mkdirSync(appGroupDir, { recursive: true });
 
@@ -786,5 +892,406 @@ describe('VoiceInput Real P2P: BrowserExtension (main) <-> voiceinput-bridge (Go
       mcpProc.kill('SIGTERM');
     }
   }, 20_000);
+
+  it('P2P-08: Safari 真实 NativeMessagingTransport <-> voiceinput-bridge native-host (4字节帧) 与 .appex 令牌通道双验证', async () => {
+    const nativeHost = createRealNativeHostRuntime(BRIDGE_BIN, tmpDir, controlSock);
+    const safariStorage = createChromeStorageBackend();
+    const safariSettings = new SettingsStore(safariStorage);
+    await safariSettings.acceptDisclaimer();
+    const safariAdapter = new RealDomTabAdapter(
+      201,
+      2,
+      'https://www.douyin.com/safari-mrbeast',
+      'Safari MrBeast 页',
+    );
+
+    const safariCoord = new ServiceCoordinator({
+      browserType: 'safari',
+      settingsStore: safariSettings,
+      adapter: safariAdapter,
+      transportFactory: {
+        createTransports(_settings, callbacks) {
+          return [new NativeMessagingTransport(nativeHost.runtime, callbacks)];
+        },
+      },
+    });
+
+    let appexSock: InstanceType<typeof WS> | null = null;
+    try {
+      const t0 = performance.now();
+      await safariCoord.init();
+      // OS-authenticated Native Messaging skips 6-digit pairing and immediately receives hello.ack!
+      const snap = await waitFor(() => {
+        const s = safariCoord.getSnapshot();
+        return s.helperVersion && s.connection.state === 'connected' ? s : null;
+      }, 8_000, 'Safari Native Messaging hello.ack');
+
+      metrics.safariNativeConnectMs = Math.round(performance.now() - t0);
+      expect(snap.browserType).toBe('safari');
+      expect(snap.connection.kind).toBe('native-messaging');
+      expect(snap.pairingChallenge).toBeNull();
+      expect(snap.voiceAvailable).toBe(true);
+
+      // Verify daemon health lists BOTH chrome (websocket) and safari (native_messaging) simultaneously
+      const health = await controlRPC<{
+        connectedBrowsers: number;
+        browsers: Array<{ browserType: string; transport: string }>;
+      }>(controlSock, 'bridge.health');
+      expect(health.connectedBrowsers).toBeGreaterThanOrEqual(2);
+      expect(
+        health.browsers.some((b) => b.browserType === 'chrome' && b.transport === 'websocket'),
+      ).toBe(true);
+      expect(
+        health.browsers.some(
+          (b) => b.browserType === 'safari' && b.transport === 'native_messaging',
+        ),
+      ).toBe(true);
+
+      // Verify Safari .appex WebSocket pre-auth via App Group safari-bridge-token (no Origin header)
+      const safariRuntimePath = path.join(appGroupDir, 'safari-runtime.json');
+      const safariRuntime = JSON.parse(fs.readFileSync(safariRuntimePath, 'utf8')) as {
+        wsPort: number;
+        safariToken: string;
+        protocolVersion: string;
+        pid: number;
+      };
+      expect(safariRuntime.wsPort).toBe(wsPort);
+      expect(safariRuntime.protocolVersion).toBe('1.0');
+      const safariToken = safariRuntime.safariToken;
+      expect(safariToken.length).toBeGreaterThanOrEqual(32);
+
+      const appexAck = await new Promise<Record<string, unknown>>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Safari .appex hello.ack timeout')), 5_000);
+        appexSock = new WS(`ws://127.0.0.1:${wsPort}/ws`, {
+          headers: { 'X-VoiceInput-Safari-Token': safariToken },
+        });
+        appexSock.on('open', () => {
+          appexSock!.send(
+            JSON.stringify({
+              protocolVersion: '1.0',
+              msgId: 'msg_appex_hello',
+              timestamp: Date.now(),
+              type: 'hello',
+              payload: {
+                clientInstanceId: 'safari_appex_probe',
+                browserType: 'safari',
+                extensionVersion: '0.1.0',
+                transport: 'websocket',
+              },
+            }),
+          );
+        });
+        appexSock.on('message', (buf) => {
+          const msg = JSON.parse(buf.toString('utf8'));
+          if (msg.type === 'hello.ack') {
+            clearTimeout(timer);
+            resolve(msg);
+          }
+        });
+        appexSock.on('error', (err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
+      });
+      expect(appexAck.type).toBe('hello.ack');
+      metrics.safariAppexPreAuthOK = true;
+    } finally {
+      if (appexSock) appexSock.close();
+      nativeHost.closeAll();
+    }
+  }, 20_000);
+
+  it('P2P-09: Firefox 真实 moz-extension:// Origin 握手、6 位配对、pairToken 持久化免配对重连', async () => {
+    const ffSockets: WebSocketLike[] = [];
+    const ffStorage = createChromeStorageBackend();
+    const ffSettings = new SettingsStore(ffStorage);
+    await ffSettings.update({ customWsPort: wsPort, preferredAgentId: 'claude-code' });
+    await ffSettings.acceptDisclaimer();
+    const ffAdapter = new RealDomTabAdapter(
+      301,
+      3,
+      'https://www.douyin.com/firefox-mrbeast',
+      'Firefox MrBeast 页',
+    );
+
+    const ffCoord = new ServiceCoordinator({
+      browserType: 'firefox',
+      settingsStore: ffSettings,
+      adapter: ffAdapter,
+      transportFactory: {
+        createTransports(settings, callbacks) {
+          return [
+            new LocalWSTransport(callbacks, {
+              clientInstanceId: settings.clientInstanceId,
+              customPort: settings.customWsPort,
+              heartbeatMs: 0,
+              wsFactory: (url) => {
+                const w = wrapNodeWS(url, 'moz-extension://a1b2c3d4-voiceinput-firefox');
+                ffSockets.push(w);
+                return w;
+              },
+            }),
+          ];
+        },
+      },
+    });
+
+    try {
+    const t0 = performance.now();
+    await ffCoord.init();
+    const challenge = await waitFor(
+      () => ffCoord.getSnapshot().pairingChallenge,
+      5_000,
+      'Firefox pair.challenge',
+    );
+    expect(challenge.code).toMatch(/^\d{6}$/);
+
+    await ffCoord.confirmPair(challenge.code, true);
+    const connected = await waitFor(() => {
+      const s = ffCoord.getSnapshot();
+      return s.helperVersion && s.pairingChallenge === null ? s : null;
+    }, 5_000, 'Firefox hello.ack');
+    metrics.firefoxPairLatencyMs = Math.round(performance.now() - t0);
+    expect(connected.browserType).toBe('firefox');
+    expect(connected.connection.state).toBe('connected');
+
+    // Reconnect with persisted pairToken -> immediate hello.ack without pairing challenge!
+    const reconnected = await ffCoord.connect();
+    expect(reconnected).toBe(true);
+    await waitFor(
+      () =>
+        ffCoord.getSnapshot().connection.state === 'connected' &&
+        ffCoord.getSnapshot().pairingChallenge === null &&
+        ffCoord.getSnapshot().helperVersion !== null,
+      5_000,
+      'Firefox reconnect hello.ack',
+    );
+    } finally {
+      for (const s of ffSockets) s.close();
+    }
+  }, 20_000);
+
+  it('P2P-10: Chrome + Safari(Native Host) + Firefox(moz-extension) 三浏览器并发在线定向路由与全机单例互斥锁', async () => {
+    // Connect fresh Safari (via real native-host 4-byte pipe) & Firefox (via moz-extension:// WS) alongside existing Chrome!
+    const nativeHost = createRealNativeHostRuntime(BRIDGE_BIN, tmpDir, controlSock);
+    const safariSettings = new SettingsStore(createChromeStorageBackend());
+    await safariSettings.acceptDisclaimer();
+    const safariAdapter = new RealDomTabAdapter(
+      201,
+      2,
+      'https://www.douyin.com/safari-target',
+      'Safari 专属测试页',
+    );
+    const safariCoord = new ServiceCoordinator({
+      browserType: 'safari',
+      settingsStore: safariSettings,
+      adapter: safariAdapter,
+      transportFactory: {
+        createTransports(_s, callbacks) {
+          return [new NativeMessagingTransport(nativeHost.runtime, callbacks)];
+        },
+      },
+    });
+
+    const ffSettings = new SettingsStore(createChromeStorageBackend());
+    await ffSettings.update({ customWsPort: wsPort, preferredAgentId: 'claude-code' });
+    await ffSettings.acceptDisclaimer();
+    const ffAdapter = new RealDomTabAdapter(
+      301,
+      3,
+      'https://www.douyin.com/firefox-target',
+      'Firefox 专属测试页',
+    );
+    const ffCoord = new ServiceCoordinator({
+      browserType: 'firefox',
+      settingsStore: ffSettings,
+      adapter: ffAdapter,
+      transportFactory: {
+        createTransports(settings, callbacks) {
+          return [
+            new LocalWSTransport(callbacks, {
+              clientInstanceId: settings.clientInstanceId,
+              customPort: settings.customWsPort,
+              heartbeatMs: 0,
+              wsFactory: (url) => wrapNodeWS(url, 'moz-extension://f00d-voiceinput-firefox'),
+            }),
+          ];
+        },
+      },
+    });
+
+    const mcpProc = spawn(
+      BRIDGE_BIN,
+      ['mcp-stdio', '--bridge-dir', tmpDir, '--control-sock', controlSock],
+      { stdio: ['pipe', 'pipe', 'pipe'] },
+    );
+    const rl = readline.createInterface({ input: mcpProc.stdout! });
+    const pending = new Map<number, (msg: Record<string, unknown>) => void>();
+    rl.on('line', (line) => {
+      try {
+        const obj = JSON.parse(line);
+        if (typeof obj.id === 'number' && pending.has(obj.id)) {
+          const fn = pending.get(obj.id)!;
+          pending.delete(obj.id);
+          fn(obj);
+        }
+      } catch {
+        // ignore
+      }
+    });
+    const rpc = (id: number, method: string, params: Record<string, unknown>) =>
+      new Promise<Record<string, unknown>>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error(`mcp-stdio timeout for ${method}`)), 8_000);
+        pending.set(id, (msg) => {
+          clearTimeout(t);
+          resolve(msg);
+        });
+        mcpProc.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+      });
+
+    try {
+      await safariCoord.init();
+      await waitFor(() => safariCoord.getSnapshot().helperVersion, 8_000, 'Safari native ready');
+
+      await ffCoord.init();
+      const ffCh = await waitFor(() => ffCoord.getSnapshot().pairingChallenge, 5_000, 'FF pair');
+      await ffCoord.confirmPair(ffCh.code, true);
+      await waitFor(
+        () => ffCoord.getSnapshot().helperVersion && !ffCoord.getSnapshot().pairingChallenge,
+        5_000,
+        'FF ready',
+      );
+
+      // Verify ALL 3 browsers (chrome + safari + firefox) are simultaneously online!
+      const health3 = await controlRPC<{
+        connectedBrowsers: number;
+        browsers: Array<{ browserType: string; transport: string }>;
+      }>(controlSock, 'bridge.health');
+      expect(health3.connectedBrowsers).toBeGreaterThanOrEqual(3);
+      const types = new Set(health3.browsers.map((b) => b.browserType));
+      expect(types.has('chrome')).toBe(true);
+      expect(types.has('safari')).toBe(true);
+      expect(types.has('firefox')).toBe(true);
+      metrics.concurrentBrowsersOnline = [...types].sort();
+
+      // Initialize universal external MCP client
+      await rpc(1, 'initialize', {
+        protocolVersion: '2025-03-26',
+        capabilities: {},
+        clientInfo: { name: 'Workbuddy-MultiBrowser-P2P', version: '1.0.0' },
+      });
+      mcpProc.stdin!.write(
+        JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n',
+      );
+
+      const chromeActionsBefore = adapter.executedActions.length;
+
+      // 1. Target Firefox specifically!
+      document.title = 'Firefox 专属测试页';
+      document.body.innerHTML = `<main><h1>Firefox 专属内容</h1><button id="ff-btn" type="button">打开 Firefox 精选视频</button></main>`;
+      let ffClicked = false;
+      document.getElementById('ff-btn')!.addEventListener('click', () => {
+        ffClicked = true;
+      });
+
+      const ffStartPromise = rpc(2, 'tools/call', {
+        name: 'browser_session_start',
+        arguments: { goal: '在 Firefox 浏览精选视频', client_name: 'Workbuddy', browser: 'firefox' },
+      }) as Promise<{ result: { isError?: boolean; content: Array<{ text: string }> } }>;
+
+      const ffExtReq = await waitFor(
+        () => ffCoord.getSnapshot().pendingExternalRequest,
+        5_000,
+        'Firefox pendingExternalRequest',
+      );
+      // Confirm Chrome & Safari did NOT receive Firefox's request
+      expect(coordinator.getSnapshot().pendingExternalRequest).toBeNull();
+      expect(safariCoord.getSnapshot().pendingExternalRequest).toBeNull();
+
+      await ffCoord.respondExternalRequest(ffExtReq.taskId, true, { windowId: 3 });
+      const ffStarted = await ffStartPromise;
+      expect(ffStarted.result.isError).toBeFalsy();
+      expect(ffStarted.result.content[0].text).toContain('301');
+
+      const ffSnap = (await rpc(3, 'tools/call', {
+        name: 'browser_snapshot',
+        arguments: { mode: 'interactive' },
+      })) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+      expect(ffSnap.result.isError).toBeFalsy();
+      const ffSnapText = ffSnap.result.content[0].text;
+      const ffSnapId = ffSnapText.match(/snapshot_id=(gen_\d+)/)![1];
+      const ffRef = Number(ffSnapText.match(/\[(\d+)\][^\n]*打开 Firefox 精选视频/)![1]);
+
+      const ffClick = (await rpc(4, 'tools/call', {
+        name: 'browser_click',
+        arguments: { snapshot_id: ffSnapId, ref: ffRef, intent: '点击 Firefox 按钮' },
+      })) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+      expect(ffClick.result.isError).toBeFalsy();
+      expect(ffClicked).toBe(true);
+      expect(ffAdapter.executedActions).toEqual(['snapshot', 'click']);
+
+      // 2. While Firefox holds singleton lease, attempting to start a Safari session must hit TASK_BUSY!
+      const busyResp = (await rpc(5, 'tools/call', {
+        name: 'browser_session_start',
+        arguments: { goal: '并发冲突测试', client_name: 'Manus', browser: 'safari' },
+      })) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+      expect(busyResp.result.isError).toBe(true);
+      expect(busyResp.result.content[0].text).toContain('TASK_BUSY');
+      expect(busyResp.result.content[0].text).toContain('firefox');
+
+      // Release Firefox lease
+      await rpc(6, 'tools/call', { name: 'browser_session_end', arguments: { summary: 'FF done' } });
+      await waitFor(() => ffCoord.getSnapshot().task?.phase === 'done', 5_000, 'FF done');
+
+      // 3. Now target Safari over REAL 4-byte Native Messaging pipe (`voiceinput-bridge native-host`)!
+      document.title = 'Safari 专属测试页';
+      document.body.innerHTML = `<main><h1>Safari 原生通道内容</h1><button id="sf-btn" type="button">打开 Safari 精选视频</button></main>`;
+      let sfClicked = false;
+      document.getElementById('sf-btn')!.addEventListener('click', () => {
+        sfClicked = true;
+      });
+
+      const sfStartPromise = rpc(7, 'tools/call', {
+        name: 'browser_session_start',
+        arguments: { goal: '在 Safari 浏览精选视频', client_name: 'Manus', browser: 'safari' },
+      }) as Promise<{ result: { isError?: boolean; content: Array<{ text: string }> } }>;
+
+      const sfExtReq = await waitFor(
+        () => safariCoord.getSnapshot().pendingExternalRequest,
+        5_000,
+        'Safari pendingExternalRequest',
+      );
+      await safariCoord.respondExternalRequest(sfExtReq.taskId, true, { windowId: 2 });
+      const sfStarted = await sfStartPromise;
+      expect(sfStarted.result.isError).toBeFalsy();
+      expect(sfStarted.result.content[0].text).toContain('201');
+
+      const sfSnap = (await rpc(8, 'tools/call', {
+        name: 'browser_snapshot',
+        arguments: { mode: 'interactive' },
+      })) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+      expect(sfSnap.result.isError).toBeFalsy();
+      const sfSnapText = sfSnap.result.content[0].text;
+      const sfSnapId = sfSnapText.match(/snapshot_id=(gen_\d+)/)![1];
+      const sfRef = Number(sfSnapText.match(/\[(\d+)\][^\n]*打开 Safari 精选视频/)![1]);
+
+      const sfClick = (await rpc(9, 'tools/call', {
+        name: 'browser_click',
+        arguments: { snapshot_id: sfSnapId, ref: sfRef, intent: '点击 Safari 按钮' },
+      })) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+      expect(sfClick.result.isError).toBeFalsy();
+      expect(sfClicked).toBe(true);
+      expect(safariAdapter.executedActions).toEqual(['snapshot', 'click']);
+
+      // Confirm ZERO leaked DOM actions on Chrome during Firefox & Safari sessions!
+      expect(adapter.executedActions.length).toBe(chromeActionsBefore);
+
+      await rpc(10, 'tools/call', { name: 'browser_session_end', arguments: { summary: 'Safari done' } });
+      await waitFor(() => safariCoord.getSnapshot().task?.phase === 'done', 5_000, 'Safari done');
+      metrics.multiBrowserRoutingAndMutexOK = true;
+    } finally {
+      mcpProc.kill('SIGTERM');
+      nativeHost.closeAll();
+    }
+  }, 25_000);
 });
-  // Note: title updated below

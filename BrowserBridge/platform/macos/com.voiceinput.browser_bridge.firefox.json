@@ -1,0 +1,9 @@
+{
+  "name": "com.voiceinput.browser_bridge",
+  "description": "VoiceInput Unified Browser MCP & Agent Bridge (Thin Native Messaging Shim for Firefox)",
+  "path": "/Applications/VoiceInput.app/Contents/Helpers/voiceinput-bridge",
+  "type": "stdio",
+  "allowed_extensions": [
+    "browser-extension@voiceinput.app"
+  ]
+}

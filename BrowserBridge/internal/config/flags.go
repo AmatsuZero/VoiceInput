@@ -59,6 +59,11 @@ func ParseDaemonFlags(cmdName string, args []string, errOut io.Writer) (DaemonCo
 		if controlSock == "" && cfg.Paths.ControlSocket != `\\.\pipe\voiceinput-bridge-v1` {
 			cfg.Paths.ControlSocket = ExpandPath(bridgeDir) + "/daemon.sock"
 		}
+		if appGroupDir == "" {
+			// Isolated --bridge-dir runs must not write into the user's real macOS App Group container
+			// unless --app-group-dir is explicitly provided.
+			cfg.Paths.AppGroupDir = ""
+		}
 	}
 	if controlSock != "" {
 		cfg.Paths.ControlSocket = ExpandPath(controlSock)

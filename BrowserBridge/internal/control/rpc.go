@@ -41,6 +41,15 @@ type RPCResponse struct {
 }
 
 // HealthResult is returned by bridge.health.
+// ConnectedBrowserSummary describes one online browser extension connection in bridge.health.
+type ConnectedBrowserSummary struct {
+	ClientInstanceID string `json:"clientInstanceId"`
+	BrowserType      string `json:"browserType"`
+	Transport        string `json:"transport"`
+	ExtensionVersion string `json:"extensionVersion,omitempty"`
+}
+
+// HealthResult is returned by bridge.health.
 type HealthResult struct {
 	OK              bool                         `json:"ok"`
 	PID             int                          `json:"pid"`
@@ -50,6 +59,7 @@ type HealthResult struct {
 	RSSBytes        uint64                       `json:"rssBytes"`
 	VoiceAvailable  bool                         `json:"voiceAvailable"`
 	ConnectedCount  int                          `json:"connectedBrowsers"`
+	Browsers        []ConnectedBrowserSummary    `json:"browsers,omitempty"`
 	ActiveTask      *protocol.ActiveTaskSummary  `json:"activeTask"`
 	AvailableAgents []protocol.AgentAvailability `json:"availableAgents"`
 	CircuitBreaker  lifecycle.CircuitBreaker     `json:"circuitBreaker"`

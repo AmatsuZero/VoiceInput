@@ -40,9 +40,9 @@ type Server struct {
 	onMessage    InboundHandler
 	pingInterval time.Duration
 
-	mux      *http.ServeMux
-	httpSrv  *http.Server
-	ln       net.Listener
+	mux       *http.ServeMux
+	httpSrv   *http.Server
+	ln        net.Listener
 	boundPort int
 
 	mu     sync.Mutex
@@ -202,7 +202,8 @@ func (s *Server) isValidLoopbackHost(host string) bool {
 
 func isAllowedExtensionOrigin(origin string) bool {
 	return strings.HasPrefix(origin, "chrome-extension://") ||
-		strings.HasPrefix(origin, "safari-web-extension://")
+		strings.HasPrefix(origin, "safari-web-extension://") ||
+		strings.HasPrefix(origin, "moz-extension://")
 }
 
 func (s *Server) handleExtensionWS(w http.ResponseWriter, r *http.Request) {
@@ -339,88 +340,95 @@ func (s *Server) serveExtensionSession(ctx context.Context, tr sessionTransport,
 					return
 				}
 				if requireWSPairing {
-						ok := preAuthedSafari
-						candidateTok := hp.DeviceToken
-						if candidateTok == "" {
-							candidateTok = hp.PairToken
-						}
-						if !ok && s.pairing != nil {
-							if hp.SafariToken != "" && s.pairing.ValidateSafariToken(hp.SafariToken) {
-								ok = true
-							} else if candidateTok != "" && s.pairing.ValidateDeviceToken(hp.ClientInstanceID, candidateTok) {
-								ok = true
-							}
-						}
-						if !ok {
-							if s.pairing == nil {
-								return
-							}
-							code, expSec, perr := s.pairing.EnsureActiveCode()
-							if perr != nil {
-								s.sendCodedError(tr, perr)
-								return
-							}
-							hpCopy := hp
-							pendingHello = &hpCopy
-							chEnv, _ := protocol.NewEnvelope(protocol.TypePairChallenge, protocol.PairChallengePayload{
-								Code:              code,
-								HelperFingerprint: "voiceinput-bridge-v1",
-								ExpiresInSeconds:  expSec,
-								Hint:              "请核对 VoiceInput 桌面端显示的 6 位配对码并确认配对",
-							})
-							_ = tr.Send(chEnv)
-							continue
+					ok := preAuthedSafari
+					candidateTok := hp.DeviceToken
+					if candidateTok == "" {
+						candidateTok = hp.PairToken
+					}
+					if !ok && s.pairing != nil {
+						if hp.SafariToken != "" && s.pairing.ValidateSafariToken(hp.SafariToken) {
+							ok = true
+						} else if candidateTok != "" && s.pairing.ValidateDeviceToken(hp.ClientInstanceID, candidateTok) {
+							ok = true
 						}
 					}
-					authed = true
-					clientID = hp.ClientInstanceID
-					s.registry.Register(hp, tr)
-					s.sendHelloAck(tr, "")
-					startPing()
+					if !ok {
+						if s.pairing == nil {
+							return
+						}
+						code, expSec, perr := s.pairing.EnsureActiveCode()
+						if perr != nil {
+							s.sendCodedError(tr, perr)
+							return
+						}
+						hpCopy := hp
+						pendingHello = &hpCopy
+						chEnv, _ := protocol.NewEnvelope(protocol.TypePairChallenge, protocol.PairChallengePayload{
+							Code:              code,
+							HelperFingerprint: "voiceinput-bridge-v1",
+							ExpiresInSeconds:  expSec,
+							Hint:              "请核对 VoiceInput 桌面端显示的 6 位配对码并确认配对",
+						})
+						_ = tr.Send(chEnv)
+						continue
+					}
+				}
+				authed = true
+				clientID = hp.ClientInstanceID
+				if hp.Transport == "" {
+					if requireWSPairing {
+						hp.Transport = "websocket"
+					} else {
+						hp.Transport = "native_messaging"
+					}
+				}
+				s.registry.Register(hp, tr)
+				s.sendHelloAck(tr, "")
+				startPing()
 
-				case protocol.TypePairConfirm:
-					if !requireWSPairing || s.pairing == nil {
-						continue
-					}
-					var pc protocol.PairConfirmPayload
-					if err := fullEnv.DecodePayload(&pc); err != nil {
-						s.sendCodedError(tr, err)
-						continue
-					}
-					if pc.Accepted != nil && !*pc.Accepted {
-						s.sendCodedError(tr, protocol.NewCodedError(protocol.ErrPairingRequired, "pairing rejected by user"))
-						continue
-					}
-					browserType := pc.BrowserType
-					if browserType == "" && pendingHello != nil {
-						browserType = pendingHello.BrowserType
-					}
-					if browserType == "" {
-						browserType = "chrome"
-					}
-					tok, perr := s.pairing.ConfirmCode(pc.Code, pc.ClientInstanceID, browserType)
-					if perr != nil {
-						s.sendCodedError(tr, perr)
-						continue
-					}
-					hp := protocol.HelloPayload{
-						ClientInstanceID: pc.ClientInstanceID,
-						BrowserType:      browserType,
-						Transport:        "websocket",
-						DeviceToken:      tok,
-						PairToken:        tok,
-					}
-					if pendingHello != nil {
-						hp = *pendingHello
-						hp.DeviceToken = tok
-						hp.PairToken = tok
-					}
-					authed = true
-					clientID = hp.ClientInstanceID
-					s.registry.Register(hp, tr)
-					s.sendHelloAck(tr, tok)
-					startPing()
-				default:
+			case protocol.TypePairConfirm:
+				if !requireWSPairing || s.pairing == nil {
+					continue
+				}
+				var pc protocol.PairConfirmPayload
+				if err := fullEnv.DecodePayload(&pc); err != nil {
+					s.sendCodedError(tr, err)
+					continue
+				}
+				if pc.Accepted != nil && !*pc.Accepted {
+					s.sendCodedError(tr, protocol.NewCodedError(protocol.ErrPairingRequired, "pairing rejected by user"))
+					continue
+				}
+				browserType := pc.BrowserType
+				if browserType == "" && pendingHello != nil {
+					browserType = pendingHello.BrowserType
+				}
+				if browserType == "" {
+					browserType = "chrome"
+				}
+				tok, perr := s.pairing.ConfirmCode(pc.Code, pc.ClientInstanceID, browserType)
+				if perr != nil {
+					s.sendCodedError(tr, perr)
+					continue
+				}
+				hp := protocol.HelloPayload{
+					ClientInstanceID: pc.ClientInstanceID,
+					BrowserType:      browserType,
+					Transport:        "websocket",
+					DeviceToken:      tok,
+					PairToken:        tok,
+				}
+				if pendingHello != nil {
+					hp = *pendingHello
+					hp.DeviceToken = tok
+					hp.PairToken = tok
+				}
+				authed = true
+				clientID = hp.ClientInstanceID
+				s.registry.Register(hp, tr)
+				s.sendHelloAck(tr, tok)
+				startPing()
+			default:
 				s.sendCodedError(tr, protocol.NewCodedError(protocol.ErrPairingRequired, "hello handshake required first"))
 			}
 			continue
@@ -428,11 +436,11 @@ func (s *Server) serveExtensionSession(ctx context.Context, tr sessionTransport,
 
 		switch fullEnv.Type {
 		case protocol.TypePing:
-				pongEnv, _ := protocol.NewEnvelope(protocol.TypePong, map[string]any{
-					"serverTime": time.Now().UnixMilli(),
-				})
-				_ = tr.Send(pongEnv)
-				s.registry.TouchPong(clientID)
+			pongEnv, _ := protocol.NewEnvelope(protocol.TypePong, map[string]any{
+				"serverTime": time.Now().UnixMilli(),
+			})
+			_ = tr.Send(pongEnv)
+			s.registry.TouchPong(clientID)
 		case protocol.TypePong:
 			s.registry.TouchPong(clientID)
 		default:

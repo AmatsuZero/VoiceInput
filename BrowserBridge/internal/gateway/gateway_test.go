@@ -174,46 +174,46 @@ func TestGatewayRejectsSpoofedOriginAndHostAndSupportsChromePairingAndSafari(t *
 		t.Fatal(err)
 	}
 	_, msg2, err := conn.Read(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resEnv, err := protocol.DecodeEnvelope(msg2)
-		if err != nil || resEnv.Type != protocol.TypeHelloAck {
-			t.Fatalf("expected hello.ack with pairToken after pair.confirm, got %+v err=%v", resEnv, err)
-		}
-		var pairedAck protocol.HelloAckPayload
-		_ = json.Unmarshal(resEnv.Payload, &pairedAck)
-		if pairedAck.PairToken == "" {
-			t.Fatalf("expected valid pairToken in hello.ack, got %+v", pairedAck)
-		}
+	if err != nil {
+		t.Fatal(err)
+	}
+	resEnv, err := protocol.DecodeEnvelope(msg2)
+	if err != nil || resEnv.Type != protocol.TypeHelloAck {
+		t.Fatalf("expected hello.ack with pairToken after pair.confirm, got %+v err=%v", resEnv, err)
+	}
+	var pairedAck protocol.HelloAckPayload
+	_ = json.Unmarshal(resEnv.Payload, &pairedAck)
+	if pairedAck.PairToken == "" {
+		t.Fatalf("expected valid pairToken in hello.ack, got %+v", pairedAck)
+	}
 
-		// Reconnect on /ws with pairToken -> immediate hello.ack without re-pairing!
-		conn2, _, err := websocket.Dial(ctx, fmt.Sprintf("ws://127.0.0.1:%d/ws", port), &websocket.DialOptions{
-			HTTPHeader: http.Header{"Origin": []string{"chrome-extension://abcdefghijklmnop"}},
-		})
-		if err != nil {
-			t.Fatalf("reconnect /ws failed: %v", err)
-		}
-		defer conn2.Close(websocket.StatusNormalClosure, "done")
-		hello2, _ := protocol.NewEnvelope(protocol.TypeHello, protocol.HelloPayload{
-			ClientInstanceID: "chrome_profile_1",
-			BrowserType:      "chrome",
-			ExtensionVersion: "0.1.0",
-			Transport:        "websocket",
-			PairToken:        pairedAck.PairToken,
-		})
-		b2, _ := hello2.Encode()
-		if err := conn2.Write(ctx, websocket.MessageText, b2); err != nil {
-			t.Fatal(err)
-		}
-		_, msg3, err := conn2.Read(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ackEnv, err := protocol.DecodeEnvelope(msg3)
-		if err != nil || ackEnv.Type != protocol.TypeHelloAck {
-			t.Fatalf("expected hello.ack, got %+v err=%v", ackEnv, err)
-		}
+	// Reconnect on /ws with pairToken -> immediate hello.ack without re-pairing!
+	conn2, _, err := websocket.Dial(ctx, fmt.Sprintf("ws://127.0.0.1:%d/ws", port), &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": []string{"chrome-extension://abcdefghijklmnop"}},
+	})
+	if err != nil {
+		t.Fatalf("reconnect /ws failed: %v", err)
+	}
+	defer conn2.Close(websocket.StatusNormalClosure, "done")
+	hello2, _ := protocol.NewEnvelope(protocol.TypeHello, protocol.HelloPayload{
+		ClientInstanceID: "chrome_profile_1",
+		BrowserType:      "chrome",
+		ExtensionVersion: "0.1.0",
+		Transport:        "websocket",
+		PairToken:        pairedAck.PairToken,
+	})
+	b2, _ := hello2.Encode()
+	if err := conn2.Write(ctx, websocket.MessageText, b2); err != nil {
+		t.Fatal(err)
+	}
+	_, msg3, err := conn2.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ackEnv, err := protocol.DecodeEnvelope(msg3)
+	if err != nil || ackEnv.Type != protocol.TypeHelloAck {
+		t.Fatalf("expected hello.ack, got %+v err=%v", ackEnv, err)
+	}
 
 	// 4. Safari .appex connects with X-VoiceInput-Safari-Token (zero pairing needed!).
 	sConn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
@@ -243,5 +243,62 @@ func TestGatewayRejectsSpoofedOriginAndHostAndSupportsChromePairingAndSafari(t *
 
 	if srv.Registry().Count() != 2 {
 		t.Fatalf("expected 2 connected browsers (Chrome + Safari), got %d", srv.Registry().Count())
+	}
+
+	// 5. Firefox extension connects with moz-extension:// Origin -> completes 6-digit pairing -> 3 browsers online!
+	fConn, _, err := websocket.Dial(ctx, fmt.Sprintf("ws://127.0.0.1:%d/ws", port), &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": []string{"moz-extension://12345678-voiceinput-firefox"}},
+	})
+	if err != nil {
+		t.Fatalf("Firefox WS dial failed: %v", err)
+	}
+	defer fConn.Close(websocket.StatusNormalClosure, "done")
+
+	fHello, _ := protocol.NewEnvelope(protocol.TypeHello, protocol.HelloPayload{
+		ClientInstanceID: "firefox_profile_1",
+		BrowserType:      "firefox",
+		ExtensionVersion: "0.1.0",
+		Transport:        "websocket",
+	})
+	fb, _ := fHello.Encode()
+	if err := fConn.Write(ctx, websocket.MessageText, fb); err != nil {
+		t.Fatal(err)
+	}
+	_, fmsg, err := fConn.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fCh, err := protocol.DecodeEnvelope(fmsg)
+	if err != nil || fCh.Type != protocol.TypePairChallenge {
+		t.Fatalf("Firefox expected pair.challenge, got %+v err=%v", fCh, err)
+	}
+	var fChPayload protocol.PairChallengePayload
+	_ = fCh.DecodePayload(&fChPayload)
+	fConfirm, _ := protocol.NewEnvelope(protocol.TypePairConfirm, protocol.PairConfirmPayload{
+		Code:             fChPayload.Code,
+		ClientInstanceID: "firefox_profile_1",
+		BrowserType:      "firefox",
+	})
+	fcb, _ := fConfirm.Encode()
+	if err := fConn.Write(ctx, websocket.MessageText, fcb); err != nil {
+		t.Fatal(err)
+	}
+	_, fmsg2, err := fConn.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fAck, err := protocol.DecodeEnvelope(fmsg2)
+	if err != nil || fAck.Type != protocol.TypeHelloAck {
+		t.Fatalf("Firefox expected hello.ack, got %+v err=%v", fAck, err)
+	}
+
+	if srv.Registry().Count() != 3 {
+		t.Fatalf("expected 3 connected browsers (Chrome + Safari + Firefox), got %d", srv.Registry().Count())
+	}
+	for _, b := range []string{"chrome", "safari", "firefox"} {
+		ci, ok := srv.Registry().SelectPreferred(b)
+		if !ok || ci.BrowserType != b {
+			t.Fatalf("SelectPreferred(%q) failed: got %+v ok=%v", b, ci, ok)
+		}
 	}
 }

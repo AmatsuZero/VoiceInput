@@ -139,7 +139,7 @@ func (r *ClientRegistry) List() []ClientInfo {
 	return out
 }
 
-// SelectPreferred picks an online client matching preferredBrowser ("chrome"|"safari"),
+// SelectPreferred picks an online client matching preferredBrowser ("chrome"|"safari"|"firefox"),
 // or falls back to the most recently focused/connected client when preferredBrowser is empty.
 func (r *ClientRegistry) SelectPreferred(preferredBrowser string) (ClientInfo, bool) {
 	r.mu.RLock()
