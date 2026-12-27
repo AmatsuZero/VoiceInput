@@ -6,7 +6,7 @@ LDFLAGS := -s -w -X $(MODULE)/internal/config.Version=$(VERSION)
 
 GO_ENV := CGO_ENABLED=0 GOTELEMETRY=off
 
-.PHONY: all build build-darwin build-windows test test-race clean verify-stage1 verify-all
+.PHONY: all build build-darwin build-windows build-linux test test-race clean verify-stage1 verify-all
 
 all: build-darwin
 
@@ -20,6 +20,10 @@ build-windows:
 	@mkdir -p $(DIST_DIR)/windows-amd64 $(DIST_DIR)/windows-arm64
 	$(GO_ENV) GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST_DIR)/windows-amd64/$(BIN_NAME).exe ./cmd/voiceinput-bridge
 	$(GO_ENV) GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST_DIR)/windows-arm64/$(BIN_NAME).exe ./cmd/voiceinput-bridge
+
+build-linux:
+	@mkdir -p $(DIST_DIR)/linux-amd64
+	$(GO_ENV) GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o $(DIST_DIR)/linux-amd64/$(BIN_NAME) ./cmd/voiceinput-bridge
 
 test:
 	$(GO_ENV) go test -v ./...

@@ -39,7 +39,24 @@ import { SettingsStore, createChromeStorageBackend, type StorageBackend } from '
 import type { TabExecutionAdapter, TabMeta } from '../../../BrowserExtension/src/shared/background/command-router.ts';
 import { ActionExecutor } from '../../../BrowserExtension/src/shared/dom-engine/action-executor.ts';
 
-const BRIDGE_BIN = path.resolve(__dirname, '../../dist/voiceinput-bridge-darwin-arm64');
+function resolveBridgeBin(): string {
+  if (process.env.VOICEINPUT_BRIDGE_BIN) {
+    return path.resolve(process.env.VOICEINPUT_BRIDGE_BIN);
+  }
+  const goArch = process.arch === 'x64' ? 'amd64' : process.arch;
+  const candidates = [
+    path.resolve(__dirname, '../../dist/voiceinput-bridge-darwin-arm64'),
+    path.resolve(__dirname, `../../dist/${process.platform}-${goArch}/voiceinput-bridge`),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return candidates[0];
+}
+
+const BRIDGE_BIN = resolveBridgeBin();
 const FAKE_AGENT_SCRIPT = path.resolve(__dirname, 'fake-claude-agent.mjs');
 
 const TINY_JPEG_DATA_URL =
@@ -313,6 +330,12 @@ describe('VoiceInput Real P2P: BrowserExtension (main) <-> voiceinput-bridge (Go
     appGroupDir = path.join(tmpDir, 'appgroup');
     fs.mkdirSync(logDir, { recursive: true });
     fs.mkdirSync(appGroupDir, { recursive: true });
+
+    if (!fs.existsSync(BRIDGE_BIN)) {
+      throw new Error(
+        `voiceinput-bridge binary not found at ${BRIDGE_BIN}. Build it with "make -C BrowserBridge build-darwin" (or "build-linux") or set VOICEINPUT_BRIDGE_BIN.`,
+      );
+    }
 
     daemonProc = spawn(
       BRIDGE_BIN,
