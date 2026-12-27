@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { checkToolchain } from './doctor-toolchain.mjs';
 import { runPreflight } from './mr-preflight.mjs';
 
 const SHELL_TOOLS = new Set([
@@ -343,6 +344,12 @@ function handleSessionStart(agent, payload) {
     if (!fs.existsSync(casLink)) {
       hints.push('Xcode 27 worktree cache is not initialized yet. Run `./scripts/harness/xcode-worktree-setup.sh` before Swift builds.');
     }
+  }
+
+  const tc = checkToolchain({ repoRoot: ctx.repoRoot });
+  if (tc.drifts.length > 0) {
+    const driftList = tc.drifts.map((d) => `${d.tool} ${d.detected} < ${d.min}`).join(', ');
+    hints.push(`Toolchain version drift detected (${driftList}); run \`make doctor\` to align with harness.toolchain.json.`);
   }
 
   if (hints.length > 0) {

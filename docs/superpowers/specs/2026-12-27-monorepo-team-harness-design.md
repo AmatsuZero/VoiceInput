@@ -100,6 +100,7 @@ VoiceInput/
 ├── GEMINI.md                           # [薄入口] Gemini CLI  -> AGENTS.md + 可选 AGENTS.override.md
 ├── CODEBUDDY.md                        # [薄入口] CodeBuddy   -> AGENTS.md + 可选 AGENTS.override.md
 ├── Makefile                            # [统一命令面] harness-setup / format / lint / test / preflight / worktree-*
+├── harness.toolchain.json              # [软约束基线] 跨 macOS/Windows 统一工具链与架构版本清单（无 Docker 强绑）
 ├── .swiftlint.yml                      # [Swift] Swift 6 统一 Lint 配置
 ├── .swiftformat                        # [Swift] Swift 统一 Prettify 配置
 ├── .clang-format                       # [C/C++] CRNNoise 与 Windows C/C++ 统一 Prettify 配置
@@ -114,6 +115,7 @@ VoiceInput/
 ├── .agents/                            # [跨 Agent 统一资产真源]
 │   ├── rules/                          # 一级扁平目录 + 合法 YAML frontmatter（兼容 Antigravity）
 │   │   ├── 00-git-worktree-commits.md  # [通用层 | always_on] 分支、worktree、Conventional Commits
+│   │   ├── 05-toolchain-baseline.md    # [本仓层 | always_on] Xcode/Swift/Node/Go/Rust/C++ 统一工具链软约束
 │   │   ├── 10-swift-macos-xcode27.md   # [本仓层 | glob] Swift 6 / C / Xcode 27 并行编译隔离
 │   │   ├── 20-typescript-extension.md  # [本仓层 | glob] BrowserExtension TS/React/MV3/Biome
 │   │   ├── 30-go-browser-bridge.md     # [本仓层 | glob] BrowserBridge Go 1.26 零 CGO/-race
@@ -149,6 +151,7 @@ VoiceInput/
 │
 ├── scripts/harness/                    # [跨平台可执行引擎（Hook 与 Skill 共用）]
 │   ├── setup.sh                        # 一键激活 hooks、对齐软链、初始化 Xcode 缓存、输出工具链体检
+│   ├── doctor-toolchain.mjs            # 【软约束】读取 harness.toolchain.json 校验本地 Xcode/Swift/Node/Go/Rust/C++ 版本
 │   ├── runtime-hook.mjs                # 【核心】统一运行期 Hook 引擎（分级策略拦截/编辑纠偏/Stop 闸门）
 │   ├── mr-preflight.mjs                # 【核心】确定性静态风险/隐私/Lint/测试映射审查器（JSON/Text）
 │   ├── mr-preflight.sh                 # 薄包装入口（`node scripts/harness/mr-preflight.mjs "$@"`）
@@ -384,6 +387,7 @@ cmake-build-*/
 
 根 `Makefile` 统一暴露命令面：
 - `make harness-setup`：配置 `git config core.hooksPath .githooks`、对齐 `.claude/` & `.codebuddy/` 软链、按 OS 初始化 Xcode 27 缓存并输出全五语言工具链体检报告。
+- `make doctor`：运行 `scripts/harness/doctor-toolchain.mjs`，按 `harness.toolchain.json` 对照本地 Xcode/Swift/Node/pnpm/Go/Rust/CMake/C++ 版本与架构执行软约束体检（版本漂移只做清晰提醒、绝不硬阻断开发）。
 - `make preflight`：运行 `./scripts/harness/mr-preflight.sh --format text` 执行全维度确定性审查。
 - `make format` / `make lint` / `make test`：按当前存在的子模块依次执行 Swift、TypeScript、Go、Rust、C/C++ 检查与格式化。
 - `make worktree-new NAME=<feat> [PREFIX=feat]`：一键建 worktree + 按 OS 初始化缓存 + 自动软链主仓 `AGENTS.override.md`。

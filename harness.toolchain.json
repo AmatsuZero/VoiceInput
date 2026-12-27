@@ -1,0 +1,112 @@
+{
+  "$comment": "VoiceInput soft-constraint toolchain baseline (no Docker lock-in). Checked by `make doctor`, `setup.sh`, `SessionStart`, and `mr-preflight`.",
+  "policy": "soft-warn",
+  "platforms": {
+    "darwin": {
+      "os_min": "macOS 26.0",
+      "arch_recommended": "arm64 (Apple Silicon)"
+    },
+    "win32": {
+      "os_min": "Windows 11",
+      "arch_recommended": "x64 / arm64"
+    }
+  },
+  "tools": {
+    "node": {
+      "scope": "Harness Core & BrowserExtension",
+      "platforms": ["darwin", "win32", "linux"],
+      "min": "22.0.0",
+      "recommended": "24.x",
+      "required_for_modules": ["harness", "extension"],
+      "install_hint": "nvm install 24 / winget install OpenJS.NodeJS.LTS"
+    },
+    "pnpm": {
+      "scope": "BrowserExtension",
+      "platforms": ["darwin", "win32", "linux"],
+      "min": "10.0.0",
+      "recommended": "12.x",
+      "required_for_modules": ["extension"],
+      "install_hint": "brew install pnpm / corepack enable"
+    },
+    "xcode": {
+      "scope": "macOS Native App & MCP",
+      "platforms": ["darwin"],
+      "min": "27.0",
+      "recommended": "27.3",
+      "required_for_modules": ["app", "core", "mcp", "benchmark"],
+      "install_hint": "Install Xcode 27.3+ and run xcode-select"
+    },
+    "swift": {
+      "scope": "macOS Swift 6.0",
+      "platforms": ["darwin"],
+      "min": "6.0.0",
+      "recommended": "6.0+",
+      "required_for_modules": ["app", "core", "mcp", "benchmark"],
+      "install_hint": "Bundled with Xcode 27.3+"
+    },
+    "xcodegen": {
+      "scope": "macOS project.yml",
+      "platforms": ["darwin"],
+      "min": "2.42.0",
+      "recommended": "2.49.x",
+      "required_for_modules": ["app", "mcp"],
+      "install_hint": "brew install xcodegen"
+    },
+    "swiftformat": {
+      "scope": "macOS Swift Prettify",
+      "platforms": ["darwin"],
+      "min": "0.54.0",
+      "recommended": "latest",
+      "required_for_modules": ["app", "core", "mcp"],
+      "install_hint": "brew install swiftformat"
+    },
+    "swiftlint": {
+      "scope": "macOS Swift Lint",
+      "platforms": ["darwin"],
+      "min": "0.57.0",
+      "recommended": "latest",
+      "required_for_modules": ["app", "core", "mcp"],
+      "install_hint": "brew install swiftlint"
+    },
+    "go": {
+      "scope": "BrowserBridge (zero-CGO)",
+      "platforms": ["darwin", "win32", "linux"],
+      "min": "1.26.0",
+      "recommended": "1.26.x",
+      "required_for_modules": ["bridge"],
+      "install_hint": "brew install go / winget install GoLang.Go"
+    },
+    "rustc": {
+      "scope": "Windows Native (Rust, Edition 2024)",
+      "platforms": ["darwin", "win32", "linux"],
+      "min": "1.85.0",
+      "recommended": "1.85+ stable",
+      "required_for_modules": ["win"],
+      "install_hint": "https://rustup.rs (rustup toolchain install stable)"
+    },
+    "cargo": {
+      "scope": "Windows Native (Cargo)",
+      "platforms": ["darwin", "win32", "linux"],
+      "min": "1.85.0",
+      "recommended": "1.85+ stable",
+      "required_for_modules": ["win"],
+      "install_hint": "Bundled with rustup"
+    },
+    "cmake": {
+      "scope": "Windows C/C++ (C++20)",
+      "platforms": ["darwin", "win32", "linux"],
+      "min": "3.28.0",
+      "recommended": "3.30+",
+      "required_for_modules": ["win"],
+      "install_hint": "winget install Kitware.CMake / brew install cmake"
+    },
+    "clang-format": {
+      "scope": "C/C++ Prettify (CRNNoise & Windows)",
+      "platforms": ["darwin", "win32", "linux"],
+      "min": "18.0.0",
+      "recommended": "18+",
+      "required_for_modules": ["win", "core"],
+      "install_hint": "brew install clang-format / winget install LLVM.LLVM"
+    }
+  }
+}

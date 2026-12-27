@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MSG_FILE="${1:-}"
+if [[ -z "$MSG_FILE" || ! -f "$MSG_FILE" ]]; then
+  exit 0
+fi
+
+# Extract first non-empty, non-comment line (strip CR for Windows compatibility).
+SUBJECT="$(awk '!/^#/ && NF { gsub(/\r$/, ""); print; exit }' "$MSG_FILE")"
+if [[ -z "$SUBJECT" ]]; then
+  echo "[harness:commit-msg] Empty commit message rejected." >&2
+  exit 1
+fi
+
+# Exempt auto-generated merge and revert commits.
+if [[ "$SUBJECT" =~ ^Merge\  || "$SUBJECT" =~ ^merge: || "$SUBJECT" =~ ^Revert\ \" ]]; then
+  exit 0
+fi
+
+PATTERN='^(feat|fix|refactor|perf|test|docs|chore|build|ci|style|revert)(\((app|core|mcp|extension|bridge|win|harness|spec|benchmark|deps|release)\))?(!)?: .{3,100}$'
+if ! [[ "$SUBJECT" =~ $PATTERN ]]; then
+  cat >&2 <<EOF
+[harness:commit-msg] Invalid Conventional Commit subject:
+  "$SUBJECT"
+
+Expected format:
+  <type>(<scope>): <concise summary (3-100 chars)>
+
+Allowed types:
+  feat | fix | refactor | perf | test | docs | chore | build | ci | style | revert
+
+Allowed scopes (optional):
+  app | core | mcp | extension | bridge | win | harness | spec | benchmark | deps | release
+
+Valid examples:
+  feat(harness): add runtime hook policy engine
+  fix(win): release Win32 audio handle via RAII
+  docs(spec): update browser bridge pairing contract
+EOF
+  exit 1
+fi

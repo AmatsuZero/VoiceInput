@@ -6,6 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { checkToolchain } from './doctor-toolchain.mjs';
 
 const CODE_EXTENSIONS = new Set([
   '.swift', '.ts', '.tsx', '.js', '.mjs', '.cjs',
@@ -613,9 +614,16 @@ export function runPreflight(options = {}) {
   const highRiskFiles = detectHighRiskFiles(changedFiles);
   const { modules, recommendedTests } = detectAffectedModules(root, changedFiles);
   const hygiene = checkHygiene(root, branch, changedFiles);
+  const tc = checkToolchain({ repoRoot: root, modules });
+  const toolchainAdvisories = tc.drifts
+    .filter((d) => d.relevant)
+    .map((d) => ({
+      rule: `toolchain-drift-${d.tool}`,
+      message: `Soft toolchain constraint: ${d.tool} ${d.detected} is below team baseline >= ${d.min} (recommended ${d.recommended}). ${d.install_hint}`,
+    }));
 
   const blockers = [...privacyBlockers, ...lintRes.blockers];
-  const advisories = [...lintRes.advisories, ...hygiene.advisories];
+  const advisories = [...lintRes.advisories, ...hygiene.advisories, ...toolchainAdvisories];
 
   return {
     root,

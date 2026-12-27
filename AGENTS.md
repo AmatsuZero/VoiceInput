@@ -87,6 +87,7 @@ Multiple Swift/Xcode worktrees **must never** share `~/Library/Developer/Xcode/D
 Run unified commands from the repository/worktree root:
 
 - `make harness-setup` — Activate `.githooks`, align multi-agent symlinks, run OS-appropriate cache setup, and print toolchain health.
+- `make doctor` — Run soft-constraint toolchain version alignment check against `harness.toolchain.json` (Xcode/Swift, Node/pnpm, Go, Rust, CMake/C++, without requiring Docker).
 - `make preflight` — Run `./scripts/harness/mr-preflight.sh --format text` (deterministic privacy, lint, high-risk path, and test-map scan).
 - `make format` / `make lint` / `make test` — Dynamically dispatch across all present language stacks:
   - **Swift**: `swiftformat` + `swiftlint lint --strict` + `swift test --package-path Packages/VoiceInputCore` / isolated `xcodebuild`
