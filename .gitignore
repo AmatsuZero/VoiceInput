@@ -1,0 +1,21 @@
+# OS & Editor
+.DS_Store
+.vscode/
+.idea/
+
+# Brainstorming companion & Git worktrees
+.superpowers/
+.worktrees/
+
+# Node / WebExtension builds
+node_modules/
+dist/
+.output/
+.wxt/
+*.log
+
+# Swift / Xcode builds
+.build/
+DerivedData/
+*.xcuserdata/
+*.xcuserstate
