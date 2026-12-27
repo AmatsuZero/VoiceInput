@@ -1,0 +1,9 @@
+# VoiceInput SwiftFormat configuration
+--swiftversion 6.0
+--indent 4
+--indentcase false
+--linebreaks lf
+--importgrouping alphabetized
+--stripunusedargs closure-only
+--disable redundantSelf,wrap,wrapArguments,wrapSwitchCases,trailingCommas,redundantReturn,blankLinesAtStartOfScope,blankLinesAtEndOfScope,wrapMultilineStatementBraces,sortedSwitchCases
+--exclude DerivedData,Build,.build,.worktrees,Packages/VoiceInputCore/Sources/CRNNoise
