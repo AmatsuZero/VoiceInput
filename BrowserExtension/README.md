@@ -2,6 +2,22 @@
 
 本目录实现了与 macOS **VoiceInput** 配套的跨浏览器自然语言自动化扩展，采用一套 TypeScript + React 代码同时输出 **Chrome MV3（原生 Side Panel）** 与 **Safari MV3（Shadow DOM 右侧悬浮抽屉 + 起始页 Popup 兜底）**。
 
+## 界面预览与宣传截图（Retina 2x）
+
+以下 4 张高分辨率截图（`2560 × 1640`，可直接用于产品官网、发布文章与宣传物料）均基于真实 `PanelApp` 组件渲染，原图存放在 `assets/screenshots/` 目录：
+
+### 1. Chrome 原生侧边栏 · 抖音多步语音任务与底层 MCP 透明日志
+![Chrome 原生侧边栏多步语音任务](./assets/screenshots/01-chrome-sidepanel-douyin.png)
+
+### 2. Safari Shadow DOM 右侧悬浮抽屉 · 零挤压网页 + 2 秒可取消语音自动发送
+![Safari 右侧悬浮抽屉与 2 秒语音倒计时](./assets/screenshots/02-safari-overlay-drawer.png)
+
+### 3. Mode A 安全门禁 · 高风险单次确认与人机验证自动人工接管
+![高风险单次确认与人机验证自动接管](./assets/screenshots/03-safety-approval-takeover.png)
+
+### 4. 防风控与透明声明 · 首次风险免责确认与站点黑白名单设置
+![首次风险免责声明与站点黑白名单设置](./assets/screenshots/04-settings-and-disclaimer.png)
+
 ## 核心能力
 
 - **外部本地 Agent 协同**：插件本身不内置大模型，通过本地单实例 RPC Helper / Browser MCP 将用户语音/文字指令和当前页面交互快照交给用户本地的 **Claude Code** 或 **Codex** 执行规划。
