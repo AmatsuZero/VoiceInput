@@ -1,0 +1,50 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/harness/runtime-hook.mjs --agent codex --event session-start",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|apply_patch|Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/harness/runtime-hook.mjs --agent codex --event pre-tool",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/harness/runtime-hook.mjs --agent codex --event post-tool",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/harness/runtime-hook.mjs --agent codex --event stop",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
