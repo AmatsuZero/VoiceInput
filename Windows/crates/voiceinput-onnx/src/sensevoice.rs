@@ -1,18 +1,18 @@
 use crate::{
-    compute_file_sha256_hex,
+    compute_reader_sha256_hex,
     sensevoice_features::{MEL_BINS, extract_features},
 };
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::path::Path;
+use std::fs::File;
+use std::io::{Read, Seek};
+use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 use voiceinput_core_rs::contract::{CoreError, CoreResult};
 
 pub(crate) const SENSEVOICE_ID: &str = "onnx-sensevoice-small-int8";
 #[cfg(windows)]
-pub(crate) const RUNTIME_HASH: &str =
-    "4cb41e89b8bf30578e1dd95e9c40292d61974a4bfcd666409302c4f0c5aa8ce0";
-pub(crate) const TOKENS_HASH: &str =
-    "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc";
+const RUNTIME_HASH: &str = "4cb41e89b8bf30578e1dd95e9c40292d61974a4bfcd666409302c4f0c5aa8ce0";
+const TOKENS_HASH: &str = "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc";
 
 const SAMPLE_RATE: usize = 16_000;
 const CHUNK_SAMPLES: usize = SAMPLE_RATE * 30;
@@ -48,24 +48,47 @@ fn behavior_error(message: &str) -> CoreError {
     CoreError::AsrFailed(message.into())
 }
 
-pub(crate) fn verify_asset(path: &Path, expected: &str, name: &str) -> CoreResult<()> {
-    let actual = compute_file_sha256_hex(path).map_err(|_| {
+fn verified_asset(path: &Path, expected: &str, name: &str) -> CoreResult<(PathBuf, File)> {
+    let unavailable = |_| {
         behavior_error(&format!(
             "Unable to read the local SenseVoice {name}; reinstall the CPU pack"
         ))
-    })?;
+    };
+    let path = path.canonicalize().map_err(unavailable)?;
+    #[cfg(windows)]
+    let mut file = {
+        use std::fs::OpenOptions;
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        const FILE_SHARE_READ: u32 = 1;
+        let file = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&path)
+            .map_err(unavailable)?;
+        let metadata = file.metadata().map_err(unavailable)?;
+        if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(behavior_error(
+                "Local SenseVoice asset path changed during verification",
+            ));
+        }
+        file
+    };
+    #[cfg(not(windows))]
+    let mut file = File::open(&path).map_err(unavailable)?;
+    let actual = compute_reader_sha256_hex(&mut file).map_err(unavailable)?;
     if actual != expected {
         return Err(behavior_error(&format!(
             "SenseVoice {name} failed verification; reinstall the CPU pack"
         )));
     }
-    Ok(())
+    file.rewind().map_err(unavailable)?;
+    Ok((path, file))
 }
 
 fn native_path(path: &Path) -> CoreResult<Vec<PathChar>> {
-    let path = path
-        .canonicalize()
-        .map_err(|_| behavior_error("Local ONNX asset path is unavailable"))?;
     #[cfg(windows)]
     let mut encoded: Vec<_> = {
         use std::os::windows::ffi::OsStrExt;
@@ -167,16 +190,38 @@ pub(crate) struct SenseVoiceSession {
 }
 
 impl SenseVoiceSession {
-    pub(crate) fn open(runtime_path: &Path, model: &Path, tokens: &Path) -> CoreResult<Self> {
-        let runtime = Runtime::open(runtime_path, model)?;
+    pub(crate) fn open(
+        runtime_path: &Path,
+        model: &Path,
+        model_hash: &str,
+        tokens: &Path,
+    ) -> CoreResult<Self> {
+        let (model_path, model_file) = verified_asset(model, model_hash, "model")?;
+        let (_, mut tokens_file) = verified_asset(tokens, TOKENS_HASH, "token table")?;
+        let mut tokens = String::new();
+        tokens_file
+            .read_to_string(&mut tokens)
+            .map_err(|_| behavior_error("Unable to read the SenseVoice token table"))?;
+        let tokens = read_tokens(&tokens)?;
+
+        #[cfg(windows)]
+        let (runtime_path, runtime_file) =
+            verified_asset(runtime_path, RUNTIME_HASH, "ONNX Runtime DLL")?;
+        #[cfg(not(windows))]
+        let runtime_path = runtime_path
+            .canonicalize()
+            .map_err(|_| behavior_error("Local ONNX asset path is unavailable"))?;
+        // Keep the verified model and DLL open through session creation. Windows
+        // read sharing permits the loader to open them while denying replacement.
+        let runtime = Runtime::open(&runtime_path, &model_path)?;
+        #[cfg(windows)]
+        drop(runtime_file);
+        drop(model_file);
         let window_size = runtime.number(c"lfr_window_size")?;
         let window_shift = runtime.number(c"lfr_window_shift")?;
         let neg_mean = runtime.floats(c"neg_mean")?;
         let inv_stddev = runtime.floats(c"inv_stddev")?;
         let vocab: usize = runtime.number(c"vocab_size")?;
-        let tokens = std::fs::read_to_string(tokens)
-            .map_err(|_| behavior_error("Unable to read the SenseVoice token table"))?;
-        let tokens = read_tokens(&tokens)?;
         if runtime.metadata(c"model_type")? != "sense_voice_ctc"
             || runtime.number::<u8>(c"normalize_samples")? != 0
             || window_size != 7
@@ -277,4 +322,24 @@ fn decode_ctc(ids: &[i32], blank_id: i32, tokens: &[String]) -> String {
         previous = id;
     }
     text.trim().to_owned()
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verified_asset_allows_reads_and_blocks_replacement() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("asset");
+        std::fs::write(&path, b"test asset").unwrap();
+        let hash = crate::compute_file_sha256_hex(&path).unwrap();
+        let (path, locked_file) = verified_asset(&path, &hash, "test asset").unwrap();
+        assert!(File::open(&path).is_ok());
+        assert!(std::fs::OpenOptions::new().write(true).open(&path).is_err());
+        assert!(std::fs::remove_file(&path).is_err());
+
+        drop(locked_file);
+        std::fs::remove_file(path).unwrap();
+    }
 }

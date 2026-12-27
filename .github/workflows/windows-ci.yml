@@ -29,15 +29,15 @@ jobs:
         with:
           workspaces: Windows
 
-      - name: Verify native SenseVoice WAV transcription with ONNX Runtime 1.20.1
-        timeout-minutes: 10
-        run: ../scripts/harness/windows-sensevoice-smoke.ps1
-
       - name: Run full workspace unit & integration test gates (incl. Windows Named Pipe DACL ACL)
         run: cargo test --workspace -- --nocapture
 
       - name: Build Release binaries (x86_64-pc-windows-msvc, zero WebView2, zero bundled weights)
         run: cargo build --release --workspace --target x86_64-pc-windows-msvc
+
+      - name: Verify native and release app MCP SenseVoice WAV transcription
+        timeout-minutes: 10
+        run: ../scripts/harness/windows-sensevoice-smoke.ps1 -AppExe target/x86_64-pc-windows-msvc/release/VoiceInput.exe
 
       - name: Enforce Release executable size gate (VoiceInput.exe + voiceinput-mcp.exe <= 10 MB)
         run: |

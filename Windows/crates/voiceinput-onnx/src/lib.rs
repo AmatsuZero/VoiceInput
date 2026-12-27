@@ -9,7 +9,7 @@
 mod sensevoice;
 mod sensevoice_features;
 
-use sensevoice::{SENSEVOICE_ID, SenseVoiceSession, TOKENS_HASH, verify_asset};
+use sensevoice::{SENSEVOICE_ID, SenseVoiceSession};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -181,11 +181,14 @@ impl HardwareProfile {
 // MARK: - Streaming SHA-256 Utility & ModelRegistry
 
 pub fn compute_file_sha256_hex(path: &Path) -> io::Result<String> {
-    let mut file = File::open(path)?;
+    compute_reader_sha256_hex(File::open(path)?)
+}
+
+fn compute_reader_sha256_hex(mut reader: impl Read) -> io::Result<String> {
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
-        let n = file.read(&mut buf)?;
+        let n = reader.read(&mut buf)?;
         if n == 0 {
             break;
         }
@@ -443,20 +446,13 @@ impl OnnxAsrEngine {
             .expect("embedded SenseVoice spec");
         let model_path = self.model_dir.join(&spec.entry_file);
         let tokens_path = self.model_dir.join(&spec.tokens_file);
-        verify_asset(&model_path, &spec.sha256, "model")?;
-        verify_asset(&tokens_path, TOKENS_HASH, "token table")?;
-
         #[cfg(windows)]
-        let runtime_path = {
-            let path = self.runtime_dir.join("onnxruntime.dll");
-            verify_asset(&path, sensevoice::RUNTIME_HASH, "ONNX Runtime DLL")?;
-            path
-        };
+        let runtime_path = self.runtime_dir.join("onnxruntime.dll");
         #[cfg(target_os = "macos")]
         let runtime_path = self.runtime_dir.join("libonnxruntime.dylib");
         #[cfg(all(unix, not(target_os = "macos")))]
         let runtime_path = self.runtime_dir.join("libonnxruntime.so");
-        SenseVoiceSession::open(&runtime_path, &model_path, &tokens_path)
+        SenseVoiceSession::open(&runtime_path, &model_path, &spec.sha256, &tokens_path)
     }
 }
 

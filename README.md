@@ -78,7 +78,10 @@ cargo test --locked --workspace --target x86_64-pc-windows-msvc
 - **待实体 Windows 设备验收**包括物理麦克风采集、蓝牙耳机切换、不同应用和权限级别下的文字输入，以及从快捷键录音到文字上屏。实时听写转写仍待接入。
 - **WAV 验证**使用固定版本的公开中英文人声样本，在 Windows CI 上校验转写结果、缺失或损坏资产的处理，以及原生发布包体积。
 
-首次使用时，将 [SenseVoice 固定版本](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07) 的 `model.int8.onnx`、`tokens.txt` 放入 `%LOCALAPPDATA%\VoiceInput\Models\onnx-sensevoice-small-int8\`，并从 [ONNX Runtime 1.20.1 Windows x64 CPU 包](https://github.com/microsoft/onnxruntime/releases/tag/v1.20.1) 中将 `lib\onnxruntime.dll` 放入 `%LOCALAPPDATA%\VoiceInput\Runtime\`。需要系统安装 Microsoft Visual C++ x64 运行库。使用前在应用配置中显式启用 `localMcpEnabled`，启动应用后由本地 MCP 客户端传入 WAV 的 `file_path`。现有 WAV 限制为 10 分钟及 100 MB。
+1. 将 [SenseVoice 固定版本](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07) 的 `model.int8.onnx`、`tokens.txt` 放入 `%LOCALAPPDATA%\VoiceInput\Models\onnx-sensevoice-small-int8\`。
+2. 从 [ONNX Runtime 1.20.1 Windows x64 CPU 包](https://github.com/microsoft/onnxruntime/releases/tag/v1.20.1) 中将 `lib\onnxruntime.dll` 放入 `%LOCALAPPDATA%\VoiceInput\Runtime\`。系统需要 Microsoft Visual C++ x64 运行库。
+3. 在 `%LOCALAPPDATA%\VoiceInput\config.json` 中设置 `"localMcpEnabled": true`。首次配置可直接写入 `{"localMcpEnabled":true}`。此开关默认关闭。
+4. 启动 `VoiceInput.exe`，将 `voiceinput-mcp.exe` 配置为 MCP 客户端的本地 stdio 服务。调用 `transcribe_audio_file` 时，在 `file_path` 中传入 WAV 的本地路径。每个文件最多 10 分钟且不超过 100 MB。
 
 已完成的 Windows 验证和待验收范围见 [Windows MVP 验证报告](docs/windows-mvp-verification-report.md)。
 

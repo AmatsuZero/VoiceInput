@@ -89,10 +89,9 @@ fn sensevoice_wav_transcription() {
     std::fs::write(corrupt_dir.join("model.int8.onnx"), b"invalid ONNX model")
         .expect("create corrupt model");
     let corrupt = OnnxAsrEngine::new(corrupt_dir, temp.path().to_owned());
-    let error = corrupt
-        .transcribe(&[100; 4_000], 16_000)
-        .err()
-        .expect("corrupt asset rejected");
+    let Err(error) = corrupt.transcribe(&[100; 4_000], 16_000) else {
+        panic!("corrupt asset unexpectedly accepted");
+    };
     assert!(error.to_string().contains("failed verification"));
     assert!(!corrupt.is_session_loaded());
 }
