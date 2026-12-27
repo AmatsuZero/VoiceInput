@@ -12,6 +12,9 @@ node_modules/
 dist/
 .output/
 .wxt/
+.build-tmp/
+.pnpm-store/
+safari-xcode/
 *.log
 
 # Swift / Xcode builds

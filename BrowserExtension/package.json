@@ -1,0 +1,39 @@
+{
+  "name": "@voiceinput/browser-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "VoiceInput cross-browser (Chrome + Safari) natural-language automation extension",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:unit": "vitest run tests/unit",
+    "test:dom": "vitest run tests/dom",
+    "test:ui": "vitest run tests/ui",
+    "build:chrome": "node scripts/build-extension.mjs --target chrome",
+    "build:safari": "node scripts/build-extension.mjs --target safari",
+    "build:all": "pnpm build:chrome && pnpm build:safari",
+    "build:safari-xcode": "bash scripts/build-safari.sh",
+    "mock-helper": "node --experimental-strip-types tools/mock-rpc-helper/server.ts"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.2.0",
+    "@types/chrome": "^0.0.312",
+    "@types/node": "^22.13.0",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@types/ws": "^8.18.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "happy-dom": "^17.4.4",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.8",
+    "ws": "^8.18.1"
+  }
+}

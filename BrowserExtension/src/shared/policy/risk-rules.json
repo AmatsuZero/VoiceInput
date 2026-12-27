@@ -1,0 +1,83 @@
+{
+  "currentDisclaimerVersion": "2026-12-v1",
+  "blockedSchemes": [
+    "chrome:",
+    "chrome-extension:",
+    "safari-web-extension:",
+    "safari-extension:",
+    "edge:",
+    "about:",
+    "file:",
+    "javascript:",
+    "data:"
+  ],
+  "defaultBlacklistDomains": [],
+  "highRiskTextKeywords": [
+    "提交",
+    "确认提交",
+    "发送",
+    "确认发送",
+    "发布",
+    "立即发布",
+    "支付",
+    "确认支付",
+    "立即支付",
+    "付款",
+    "去结算",
+    "立即下单",
+    "提交订单",
+    "转账",
+    "确认转账",
+    "提现",
+    "删除",
+    "确认删除",
+    "清空",
+    "注销",
+    "解除绑定",
+    "授权登录",
+    "确认授权",
+    "submit",
+    "send",
+    "publish",
+    "pay now",
+    "confirm payment",
+    "place order",
+    "checkout",
+    "transfer",
+    "withdraw",
+    "delete",
+    "remove permanently",
+    "deactivate",
+    "authorize"
+  ],
+  "highRiskUrlPatterns": [
+    "/checkout",
+    "/cashier",
+    "/payment",
+    "/pay/",
+    "/transfer",
+    "/order/confirm",
+    "/account/delete"
+  ],
+  "sensitiveInputTypes": [
+    "password"
+  ],
+  "sensitiveInputKeywords": [
+    "password",
+    "passwd",
+    "pwd",
+    "cvv",
+    "cvc",
+    "card number",
+    "银行卡",
+    "支付密码",
+    "登录密码",
+    "验证码",
+    "otp"
+  ],
+  "rateLimit": {
+    "maxActionsPerTask": 60,
+    "maxActionsPerWindow": 8,
+    "windowMs": 2000
+  }
+}
