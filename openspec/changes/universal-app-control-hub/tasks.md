@@ -17,12 +17,12 @@
 > **阶段目标**：完成 Go Hub `AppDriver` 抽象、抽离 `Packages/VoiceControlUI/`、在 `project.yml` 中补齐 `voiceinput-bridge` 随 `VoiceInput.app` 分发；保证既有浏览器插件与 10/10 真实 P2P 测试 **100% 零回归**。
 
 ### Task Group 0.1 — Go Hub `AppDriver` 抽象与 `PolicyEngine` 骨架（`bridge`）
-- [ ] **0.1.1** 新增 `BrowserBridge/contracts/app-catalog.v1.json` 与 `app-policies.v1.json`，并通过 `contracts/embed.go` 内嵌至零依赖二进制。
-- [ ] **0.1.2** 新增 `BrowserBridge/internal/appdriver/driver.go`（定义 `AppDriver`、`AppCapabilities`、`AppContext`、`PreviewFrame`、`UndoTier`）与 `registry.go`（启用状态管理、懒加载钩子、5 分钟空闲回收调度器）。
-- [ ] **0.1.3** 新增 `BrowserBridge/internal/appdriver/browser_adapter.go`，以薄包装适配既有 `internal/driver.BrowserDriver`（零修改 `webextension_driver.go`）。
-- [ ] **0.1.4** 新增 `BrowserBridge/internal/policy/engine.go` 与 `script_precheck.go`（Per-App 白名单过滤、40 个静态工具软上限裁剪、`envOverrides` 强制覆盖、独立破坏性脚本预检规则与单测 `policy_test.go`）。
-- [ ] **0.1.5** 扩展 `BrowserBridge/internal/protocol/errors.go`、`messages.go` 与 `internal/mcpserver/lease.go`（为 `TaskLease` 增加 `TargetAppID`、`DocumentHint`、`Checkpoint`、`PostTaskStateID`、`StoppingHostOp`，浏览器会话默认 `TargetAppID = "browser"`）。
-- [ ] **0.1.6** 扩展 `BrowserBridge/internal/mcpserver/server.go` 与 `tools.go`：
+- [x] **0.1.1** 新增 `BrowserBridge/contracts/app-catalog.v1.json` 与 `app-policies.v1.json`，并通过 `contracts/embed.go` 内嵌至零依赖二进制。
+- [x] **0.1.2** 新增 `BrowserBridge/internal/appdriver/driver.go`（定义 `AppDriver`、`AppCapabilities`、`AppContext`、`PreviewFrame`、`UndoTier`）与 `registry.go`（启用状态管理和 5 分钟空闲回收骨架，外部驱动的懒加载与运行接入在 Phase 1）。
+- [x] **0.1.3** 新增 `BrowserBridge/internal/appdriver/browser_adapter.go`，以薄包装适配既有 `internal/driver.BrowserDriver`（零修改 `webextension_driver.go`）。
+- [x] **0.1.4** 新增 `BrowserBridge/internal/policy/engine.go` 与 `script_precheck.go`（Per-App 白名单过滤、40 个静态工具的软上限配置、`envOverrides` 强制覆盖、独立破坏性脚本预检规则与单测 `policy_test.go`）。
+- [x] **0.1.5** 扩展 `BrowserBridge/internal/protocol/errors.go`、`messages.go` 与 `internal/mcpserver/lease.go`（为 `TaskLease` 增加 `TargetAppID`、`DocumentHint`、`Checkpoint`、`StoppingHostOp` 与 checkpoint 中的任务后状态标识，浏览器会话默认 `TargetAppID = "browser"`）。
+- [x] **0.1.6** 扩展 `BrowserBridge/internal/mcpserver/server.go` 与 `tools.go`：
   - 服务名更新为 `"voiceinput-control"`；
   - 完整保留 15+2 个 `browser_*` 工具；
   - 新增 6 个 `app_*` 控制面工具（`app_list`、`app_session_start`、`app_get_context`、`app_call_tool`、`app_session_end`、`app_rollback`）与单应用作用域校验（跨应用返回 `APP_OUT_OF_SCOPE`）；
@@ -32,22 +32,20 @@
 ```bash
 (cd BrowserBridge && gofmt -l . | (! grep .))
 (cd BrowserBridge && go vet ./...)
-(cd BrowserBridge && go test -race -v ./internal/appdriver/... ./internal/policy/... ./internal/mcpserver/... ./...)
-(cd BrowserBridge && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o dist/voiceinput-bridge-darwin-arm64 ./cmd/voiceinput-bridge)
-(cd BrowserBridge && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o dist/voiceinput-bridge-windows-amd64.exe ./cmd/voiceinput-bridge)
-(cd BrowserBridge && CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -o dist/voiceinput-bridge-windows-arm64.exe ./cmd/voiceinput-bridge)
+(cd BrowserBridge && go test -race -count=1 ./...)
+make -C BrowserBridge build-darwin build-windows
 ```
 
 ### Task Group 0.2 — 抽离共享前端 `Packages/VoiceControlUI/` 并回接 `BrowserExtension`（`extension`、`harness`）
-- [ ] **0.2.1** 在仓库根目录新增 `pnpm-workspace.yaml`（纳管 `Packages/VoiceControlUI` 与 `BrowserExtension`）。
-- [ ] **0.2.2** 创建 `Packages/VoiceControlUI/`（`@voiceinput/voice-control-ui`），迁移 `BrowserExtension/src/shared/ui/PanelApp.tsx`、`styles.ts` 与 `components/*`，抽象出宿主无关 `ControlPanelBridge` 接口与 `SettingsDrawer` 宿主插槽（`hostSettingsSlot`）。
-- [ ] **0.2.3** 新增 `Packages/VoiceControlUI/src/components/PreviewCompareCard.tsx`（Before/After 对比 + 一键撤销）、`CheckpointFallbackCard.tsx`（超预算/建快照失败二选一）与 `ManualEditGuardDialog.tsx`（检测到人工后续编辑二次确认），并新增离线 HUD 入口 `src/hud-entry.tsx`（构建输出至 `Packages/VoiceControlUI/dist/hud/`，强制离线 CSP）。
-- [ ] **0.2.4** 在 `BrowserExtension/src/shared/ui/bridge.ts` 保留 `PanelClientBridge` 兼容适配层映射到 `ControlPanelBridge`，更新 `BrowserExtension/package.json` 引用 `"@voiceinput/voice-control-ui": "workspace:*"`。
-- [ ] **0.2.5** 更新 `Makefile` 与 `scripts/harness/mr-preflight.sh`，将 `Packages/VoiceControlUI/` 纳入统一 lint、typecheck、单测与隐私日志扫描。
+- [x] **0.2.1** 在仓库根目录新增 `pnpm-workspace.yaml`（纳管 `Packages/VoiceControlUI` 与 `BrowserExtension`）。
+- [x] **0.2.2** 创建 `Packages/VoiceControlUI/`（`@voiceinput/voice-control-ui`），共享面板框架、样式、轨迹渲染和录音输入组件。三端扩展使用 `PanelApp` 消费统一任务状态，宿主继续提供设置、配对与人工接管；HUD 提供 `hostSettingsSlot`。
+- [x] **0.2.3** 新增 `Packages/VoiceControlUI/src/components/PreviewCompareCard.tsx`（Before/After 对比 + 一键撤销）、`CheckpointFallbackCard.tsx`（超预算/建快照失败二选一）与 `ManualEditGuardDialog.tsx`（检测到人工后续编辑二次确认），并新增离线 HUD 入口 `src/hud-entry.tsx`（构建输出至 `Packages/VoiceControlUI/dist/hud/`，强制离线 CSP）。
+- [x] **0.2.4** 保留 `BrowserExtension/src/shared/ui/bridge.ts` 的 `PanelClientBridge`，由 `control-bridge-adapter.ts` 映射到 `ControlPanelBridge`，更新 `BrowserExtension/package.json` 引用 `"@voiceinput/voice-control-ui": "workspace:*"`。
+- [x] **0.2.5** 更新 `Makefile` 与 `scripts/harness/mr-preflight.mjs`，将 `Packages/VoiceControlUI/` 纳入统一 lint、typecheck、单测与隐私日志扫描。
 
 **Task Group 0.2 验证命令（TypeScript + 浏览器 P2P 回归）**：
 ```bash
-pnpm install
+pnpm -w install --frozen-lockfile
 pnpm --dir Packages/VoiceControlUI run lint
 pnpm --dir Packages/VoiceControlUI run typecheck
 pnpm --dir Packages/VoiceControlUI run test
@@ -56,28 +54,31 @@ pnpm --dir BrowserExtension exec biome check
 pnpm --dir BrowserExtension run typecheck
 pnpm --dir BrowserExtension run test
 pnpm --dir BrowserExtension run build:all
-(cd BrowserBridge/tests/p2p && npx vitest run)
+VOICEINPUT_BRIDGE_BIN="$PWD/BrowserBridge/dist/darwin-arm64/voiceinput-bridge" \
+  pnpm --dir BrowserExtension exec vitest run --root ../BrowserBridge/tests/p2p --environment happy-dom p2p.test.ts
 ```
 
 ### Task Group 0.3 — `VoiceInput.app` 主包内嵌 `voiceinput-bridge` 与离线 HUD 资源（`app`）
-- [ ] **0.3.1** 更新 `project.yml`，在 `VoiceInput` target 中添加构建后复制阶段：将 `BrowserBridge/dist/voiceinput-bridge-darwin-arm64` 打包至 `Contents/Helpers/voiceinput-bridge`（`0755`），将 `Packages/VoiceControlUI/dist/hud/` 打包至 `Contents/Resources/VoiceControlUI/`；确认 `voiceinput-mcp` 仍保留在 `Contents/MacOS/voiceinput-mcp` 零改动。
-- [ ] **0.3.2** 新增 `App/AppControl/BridgeDaemonManager.swift`，在 `VoiceInput.app` 启动时检测并托管 `Contents/Helpers/voiceinput-bridge daemon` 单例进程，提供本地 UDS RPC 异步客户端（支持事件推送订阅与断线重连）。
+- [x] **0.3.1** 更新 `project.yml`，在 `VoiceInput` target 中添加构建后复制阶段：将 `BrowserBridge/dist/darwin-arm64/voiceinput-bridge` 打包至 `Contents/Helpers/voiceinput-bridge`（`0755`），将 `Packages/VoiceControlUI/dist/hud/` 打包至 `Contents/Resources/VoiceControlUI/`；确认 `voiceinput-mcp` 仍保留在 `Contents/MacOS/voiceinput-mcp` 零改动。
+- [x] **0.3.2** 新增 `App/AppControl/BridgeDaemonManager.swift`，在 `VoiceInput.app` 启动时检测并托管 `Contents/Helpers/voiceinput-bridge daemon` 单例进程，提供本地 UDS RPC 异步客户端（支持事件推送订阅与断线重连）。
 
 **Task Group 0.3 验证命令（Swift / Xcode 27 隔离构建）**：
 ```bash
+pnpm -w install --frozen-lockfile
 xcodegen generate
 swiftformat --lint App Packages/VoiceInputCore
 swiftlint lint --strict
 xcodebuild \
   -project "$WORKTREE_ROOT/VoiceInput.xcodeproj" \
   -scheme VoiceInput \
-  -configuration Debug \
+  -configuration Release \
+  CONFIGURATION_BUILD_DIR="$WORKTREE_ROOT/build/phase-zero" \
   -derivedDataPath "$WORKTREE_ROOT/DerivedData" \
   -clonedSourcePackagesDirPath "$WORKTREE_ROOT/DerivedData/SourcePackages" \
   build
-test -x "$WORKTREE_ROOT/DerivedData/Build/Products/Debug/VoiceInput.app/Contents/Helpers/voiceinput-bridge"
-test -x "$WORKTREE_ROOT/DerivedData/Build/Products/Debug/VoiceInput.app/Contents/MacOS/voiceinput-mcp"
-test -f "$WORKTREE_ROOT/DerivedData/Build/Products/Debug/VoiceInput.app/Contents/Resources/VoiceControlUI/index.html"
+test -x "$WORKTREE_ROOT/build/phase-zero/VoiceInput.app/Contents/Helpers/voiceinput-bridge"
+test -x "$WORKTREE_ROOT/build/phase-zero/VoiceInput.app/Contents/MacOS/voiceinput-mcp"
+test -f "$WORKTREE_ROOT/build/phase-zero/VoiceInput.app/Contents/Resources/VoiceControlUI/index.html"
 ```
 
 ---

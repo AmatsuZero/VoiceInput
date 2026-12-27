@@ -411,6 +411,18 @@ func (a *daemonApp) Health(_ context.Context) (control.HealthResult, error) {
 	}, nil
 }
 
+func (a *daemonApp) StatusSnapshot() control.StatusSnapshot {
+	return control.StatusSnapshot{
+		OK:                  true,
+		PID:                 os.Getpid(),
+		ProtocolVersion:     config.ProtocolVersion,
+		AppControlAvailable: a.appRegistry != nil && a.policyEngine != nil,
+		ConnectedBrowsers:   a.gwServer.Registry().Count(),
+		VoiceAvailable:      a.voiceAvailable(),
+		ActiveTask:          a.leases.Active() != nil,
+	}
+}
+
 func (a *daemonApp) GetPairingCode(_ context.Context) (control.PairingCodeResult, error) {
 	if a.pairing == nil {
 		return control.PairingCodeResult{Active: false}, nil

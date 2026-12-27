@@ -1,25 +1,26 @@
-import React, { useEffect, useRef, useState } from 'react';
-import type { VoiceAutoSendMode } from '../../policy/settings-store';
-import type { VoiceState } from '../../background/session-store';
+import type React from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 interface VoiceComposerProps {
-  voice: VoiceState;
+  voice: {
+    active: boolean;
+    partialText: string;
+    finalText: string | null;
+    finalSeq: number;
+    lastError: string | null;
+  };
   voiceAvailable: boolean;
-  voiceAutoSendMode: VoiceAutoSendMode;
+  voiceAutoSendMode: 'countdown_2s' | 'manual';
   disabled: boolean;
   isTaskActive: boolean;
   onStartVoice: () => void;
   onStopVoice: () => void;
   onSubmitPrompt: (prompt: string) => void;
   onCancelTask: () => void;
-  showQuickChips: boolean;
+  quickPrompts: readonly string[];
+  listeningPrompt: string;
+  placeholder: string;
 }
-
-const QUICK_PROMPTS = [
-  '帮我打开抖音，找 MrBeast 播放量最高的视频',
-  '总结当前页面的核心内容',
-  '提取当前页面的主要链接和标题',
-];
 
 const COUNTDOWN_TOTAL_MS = 2000;
 
@@ -33,22 +34,30 @@ export const VoiceComposer: React.FC<VoiceComposerProps> = ({
   onStopVoice,
   onSubmitPrompt,
   onCancelTask,
-  showQuickChips,
+  quickPrompts,
+  listeningPrompt,
+  placeholder,
 }) => {
   const [text, setText] = useState('');
   const [countdownMs, setCountdownMs] = useState<number | null>(null);
   const lastHandledFinalSeq = useRef(voice.finalSeq);
   const timerRef = useRef<number | null>(null);
 
-  const clearCountdown = () => {
+  const submitPrompt = useRef(onSubmitPrompt);
+  useEffect(() => {
+    submitPrompt.current = onSubmitPrompt;
+  }, [onSubmitPrompt]);
+
+  const clearCountdown = useCallback(() => {
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
     setCountdownMs(null);
-  };
+  }, []);
 
   useEffect(() => {
+    if (disabled || isTaskActive || voiceAutoSendMode !== 'countdown_2s') clearCountdown();
     if (voice.finalSeq > lastHandledFinalSeq.current && voice.finalText) {
       lastHandledFinalSeq.current = voice.finalSeq;
       const transcript = voice.finalText.trim();
@@ -62,7 +71,7 @@ export const VoiceComposer: React.FC<VoiceComposerProps> = ({
           remaining -= 100;
           if (remaining <= 0) {
             clearCountdown();
-            onSubmitPrompt(transcript);
+            submitPrompt.current(transcript);
             setText('');
           } else {
             setCountdownMs(remaining);
@@ -70,9 +79,14 @@ export const VoiceComposer: React.FC<VoiceComposerProps> = ({
         }, 100);
       }
     }
-  }, [voice.finalSeq, voice.finalText, voiceAutoSendMode, disabled, isTaskActive, onSubmitPrompt]);
+  }, [voice.finalSeq, voice.finalText, voiceAutoSendMode, disabled, isTaskActive, clearCountdown]);
 
-  useEffect(() => () => clearCountdown(), []);
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) window.clearInterval(timerRef.current);
+    },
+    [],
+  );
 
   const handleManualSend = () => {
     const trimmed = text.trim();
@@ -84,9 +98,9 @@ export const VoiceComposer: React.FC<VoiceComposerProps> = ({
 
   return (
     <div className="vi-composer">
-      {showQuickChips && !voice.active && countdownMs === null && (
+      {quickPrompts.length > 0 && !voice.active && countdownMs === null && (
         <div className="vi-chips">
-          {QUICK_PROMPTS.map((q) => (
+          {quickPrompts.map((q) => (
             <button
               key={q}
               type="button"
@@ -102,9 +116,7 @@ export const VoiceComposer: React.FC<VoiceComposerProps> = ({
 
       {voice.active && (
         <div className="vi-voice-bar" data-testid="voice-listening-bar">
-          <span>
-            正在本地语音识别：{voice.partialText || '请说出你想让浏览器完成的任务…'}
-          </span>
+          <span>正在本地语音识别：{voice.partialText || listeningPrompt}</span>
           <button
             type="button"
             className="vi-btn"
@@ -135,7 +147,7 @@ export const VoiceComposer: React.FC<VoiceComposerProps> = ({
 
       <textarea
         className="vi-textarea"
-        placeholder="用自然语言描述想在当前页面完成的任务，或点击下方「语音输入」…"
+        placeholder={placeholder}
         value={text}
         disabled={disabled}
         onChange={(e) => {

@@ -2,7 +2,11 @@ package control
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -75,9 +79,8 @@ func (f *fakeHandler) Shutdown(_ context.Context, reason string) error {
 	return nil
 }
 
-func TestControlServerAndClientRPC(t *testing.T) {
-	var dir string
-	var sock string
+func testControlAddress(t *testing.T) (dir, sock string) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		dir = t.TempDir()
 		sock = fmt.Sprintf(`\\.\pipe\vib-ctrl-test-%d`, time.Now().UnixNano())
@@ -90,6 +93,11 @@ func TestControlServerAndClientRPC(t *testing.T) {
 		t.Cleanup(func() { _ = os.RemoveAll(dir) })
 		sock = filepath.Join(dir, "daemon.sock")
 	}
+	return dir, sock
+}
+
+func TestControlServerAndClientRPC(t *testing.T) {
+	dir, sock := testControlAddress(t)
 	logger := logging.NewRedactedLogger(logging.Options{Dir: filepath.Join(dir, "logs")})
 	defer logger.Close()
 
@@ -112,6 +120,10 @@ func TestControlServerAndClientRPC(t *testing.T) {
 	if !health.OK || health.PID != 4242 || health.WSPort != 19210 {
 		t.Fatalf("unexpected health: %+v", health)
 	}
+	// Existing handlers can continue to serve the original methods without implementing subscriptions.
+	if err := cli.Call(ctx, MethodSubscribeStatus, nil, nil); err == nil || err.Error() != "rpc error -32601: method not found" {
+		t.Fatalf("legacy handler subscription error = %v, want -32601 method not found", err)
+	}
 
 	var pair PairingCodeResult
 	if err := cli.Call(ctx, MethodGetPairingCode, nil, &pair); err != nil || pair.Code != "482910" {
@@ -131,6 +143,191 @@ func TestControlServerAndClientRPC(t *testing.T) {
 	h.mu.Unlock()
 	if gotReason != lifecycle.ExitUserStopped {
 		t.Fatalf("expected shutdown reason user_stopped, got %q", gotReason)
+	}
+}
+
+type statusHandler struct {
+	fakeHandler
+	statusMu sync.Mutex
+	status   StatusSnapshot
+}
+
+func (h *statusHandler) StatusSnapshot() StatusSnapshot {
+	h.statusMu.Lock()
+	defer h.statusMu.Unlock()
+	return h.status
+}
+
+func TestStatusSubscriptionCoexistsWithRPCAndShimAttachments(t *testing.T) {
+	dir, sock := testControlAddress(t)
+	logger := logging.NewRedactedLogger(logging.Options{Dir: filepath.Join(dir, "logs")})
+	defer logger.Close()
+
+	initial := StatusSnapshot{
+		OK: true, PID: 4242, ProtocolVersion: protocol.VersionV1, AppControlAvailable: true,
+	}
+	h := &statusHandler{status: initial}
+	srv := NewServer(sock, h, logger)
+	attached := make(chan string, 2)
+	srv.SetStreamHandlers(
+		func(context.Context, net.Conn) { attached <- MethodAttachNativeHost },
+		func(context.Context, net.Conn) { attached <- MethodAttachMCPStdio },
+	)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	if err := srv.Start(ctx); err != nil {
+		t.Fatalf("start control server: %v", err)
+	}
+	defer srv.Close()
+
+	conn, err := dialControl(ctx, sock)
+	if err != nil {
+		t.Fatalf("dial status stream: %v", err)
+	}
+	defer conn.Close()
+	deadline, _ := ctx.Deadline()
+	if err := conn.SetDeadline(deadline); err != nil {
+		t.Fatalf("set status stream deadline: %v", err)
+	}
+	dec := subscribeStatus(t, conn, initial)
+
+	cli := NewClient(sock)
+	var health HealthResult
+	if err := cli.Call(ctx, MethodHealth, nil, &health); err != nil || !health.OK || health.PID != 4242 {
+		t.Fatalf("health with active subscriber: health=%+v err=%v", health, err)
+	}
+	for _, method := range []string{MethodAttachNativeHost, MethodAttachMCPStdio} {
+		var result struct {
+			Attached bool `json:"attached"`
+		}
+		if err := cli.Call(ctx, method, nil, &result); err != nil || !result.Attached {
+			t.Fatalf("%s with active subscriber: attached=%t err=%v", method, result.Attached, err)
+		}
+		select {
+		case got := <-attached:
+			if got != method {
+				t.Fatalf("attached %q, want %q", got, method)
+			}
+		case <-ctx.Done():
+			t.Fatalf("stream handler %s did not run: %v", method, ctx.Err())
+		}
+	}
+
+	updated := initial
+	updated.ConnectedBrowsers = 1
+	updated.VoiceAvailable = true
+	updated.ActiveTask = true
+	h.statusMu.Lock()
+	h.status = updated
+	h.statusMu.Unlock()
+	var change struct {
+		JSONRPC string                     `json:"jsonrpc"`
+		ID      json.RawMessage            `json:"id"`
+		Method  string                     `json:"method"`
+		Params  map[string]json.RawMessage `json:"params"`
+	}
+	if err := dec.Decode(&change); err != nil {
+		t.Fatalf("read status change: %v", err)
+	}
+	if change.JSONRPC != "2.0" || len(change.ID) != 0 || change.Method != MethodStatusChanged {
+		t.Fatalf("wrong status notification envelope: %+v", change)
+	}
+	assertStatusMetadata(t, change.Params, updated)
+
+	closed := make(chan error, 1)
+	go func() { closed <- srv.Close() }()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatalf("close server with active subscriber: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatalf("server close waited for active subscriber: %v", ctx.Err())
+	}
+}
+
+func TestStatusSubscriptionEndsOnDisconnectOrCancellation(t *testing.T) {
+	for _, action := range []string{"disconnect", "cancel context"} {
+		t.Run(action, func(t *testing.T) {
+			status := StatusSnapshot{OK: true, PID: 4242, ProtocolVersion: protocol.VersionV1}
+			srv := NewServer("", &statusHandler{status: status}, nil)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			client, server := net.Pipe()
+			defer client.Close()
+			defer server.Close()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				srv.handleConn(ctx, server)
+			}()
+			if err := client.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+				t.Fatalf("set test client deadline: %v", err)
+			}
+			subscribeStatus(t, client, status)
+			if action == "disconnect" {
+				_ = client.Close()
+			} else {
+				cancel()
+				if _, err := client.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+					t.Fatalf("read after cancellation: %v, want EOF", err)
+				}
+			}
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatalf("status subscription survived %s", action)
+			}
+		})
+	}
+}
+
+func subscribeStatus(t *testing.T, conn net.Conn, want StatusSnapshot) *json.Decoder {
+	t.Helper()
+	id := "swift-observer"
+	req := RPCRequest{JSONRPC: "2.0", ID: id, Method: MethodSubscribeStatus}
+	if err := json.NewEncoder(conn).Encode(req); err != nil {
+		t.Fatalf("send status subscription: %v", err)
+	}
+	dec := json.NewDecoder(conn)
+	var initial struct {
+		JSONRPC string                     `json:"jsonrpc"`
+		ID      string                     `json:"id"`
+		Result  map[string]json.RawMessage `json:"result"`
+		Error   *RPCError                  `json:"error"`
+	}
+	if err := dec.Decode(&initial); err != nil {
+		t.Fatalf("read initial status: %v", err)
+	}
+	if initial.JSONRPC != "2.0" || initial.ID != id || initial.Error != nil {
+		t.Fatalf("wrong initial status envelope: %+v", initial)
+	}
+	assertStatusMetadata(t, initial.Result, want)
+	return dec
+}
+
+func assertStatusMetadata(t *testing.T, status map[string]json.RawMessage, want StatusSnapshot) {
+	t.Helper()
+	fields := map[string]any{
+		"ok":                  want.OK,
+		"pid":                 want.PID,
+		"protocolVersion":     want.ProtocolVersion,
+		"appControlAvailable": want.AppControlAvailable,
+		"connectedBrowsers":   want.ConnectedBrowsers,
+		"voiceAvailable":      want.VoiceAvailable,
+		"activeTask":          want.ActiveTask,
+	}
+	if len(status) != len(fields) {
+		t.Fatalf("status exposes unexpected fields: got %d fields, want %d", len(status), len(fields))
+	}
+	for key, value := range fields {
+		expected, err := json.Marshal(value)
+		if err != nil {
+			t.Fatalf("encode expected status field %s: %v", key, err)
+		}
+		if string(status[key]) != string(expected) {
+			t.Errorf("status field %s = %s, want %s", key, status[key], expected)
+		}
 	}
 }
 

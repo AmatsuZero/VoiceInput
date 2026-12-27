@@ -9,12 +9,14 @@ import (
 )
 
 const (
-	MethodHealth         = "bridge.health"
-	MethodGetPairingCode = "bridge.get_pairing_code"
-	MethodGetMCPConfig   = "bridge.get_mcp_config"
-	MethodResetPairings  = "bridge.reset_pairings"
-	MethodStopActiveTask = "bridge.stop_active_task"
-	MethodShutdown       = "bridge.shutdown"
+	MethodHealth          = "bridge.health"
+	MethodSubscribeStatus = "bridge.subscribe_status"
+	MethodStatusChanged   = "bridge.status_changed"
+	MethodGetPairingCode  = "bridge.get_pairing_code"
+	MethodGetMCPConfig    = "bridge.get_mcp_config"
+	MethodResetPairings   = "bridge.reset_pairings"
+	MethodStopActiveTask  = "bridge.stop_active_task"
+	MethodShutdown        = "bridge.shutdown"
 )
 
 // RPCRequest is a newline-delimited JSON-RPC 2.0 request on daemon.sock / Named Pipe.
@@ -64,6 +66,18 @@ type HealthResult struct {
 	AvailableAgents []protocol.AgentAvailability `json:"availableAgents"`
 	CircuitBreaker  lifecycle.CircuitBreaker     `json:"circuitBreaker"`
 	LogPath         string                       `json:"logPath,omitempty"`
+}
+
+// StatusSnapshot is the operational metadata sent on a dedicated status stream.
+// Keep it separate from HealthResult, which includes diagnostic paths and task and client identifiers.
+type StatusSnapshot struct {
+	OK                  bool   `json:"ok"`
+	PID                 int    `json:"pid"`
+	ProtocolVersion     string `json:"protocolVersion"`
+	AppControlAvailable bool   `json:"appControlAvailable"`
+	ConnectedBrowsers   int    `json:"connectedBrowsers"`
+	VoiceAvailable      bool   `json:"voiceAvailable"`
+	ActiveTask          bool   `json:"activeTask"`
 }
 
 // PairingCodeResult is returned by bridge.get_pairing_code.

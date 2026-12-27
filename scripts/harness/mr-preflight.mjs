@@ -339,35 +339,28 @@ function runIncrementalLint(root, changedFiles) {
     }
   }
 
-  // 2. TypeScript / React (BrowserExtension)
-  const tsFiles = existing.filter(
-    (f) =>
-      f.startsWith('BrowserExtension/') &&
-      /\.(ts|tsx|js|mjs|json|css)$/i.test(f) &&
-      !f.includes('/dist/') &&
-      !f.includes('/node_modules/') &&
-      f !== 'BrowserExtension/pnpm-lock.yaml',
-  );
-  if (tsFiles.length > 0 && fs.existsSync(path.join(root, 'BrowserExtension/package.json'))) {
-    const biomeBin = path.join(root, 'BrowserExtension/node_modules/.bin/biome');
-    const relTs = tsFiles.map((f) => f.slice('BrowserExtension/'.length));
-    if (fs.existsSync(biomeBin) || commandExists('pnpm')) {
-      const r = fs.existsSync(biomeBin)
-        ? runCmd(biomeBin, ['check', ...relTs], path.join(root, 'BrowserExtension'))
-        : runCmd('pnpm', ['--dir', 'BrowserExtension', 'exec', 'biome', 'check', ...relTs], root);
-      if (!r.ok) {
-        if (r.notFound || /Command "biome" not found/i.test(r.stderr + r.stdout)) {
-          recordMissingTool('biome', 'TypeScript', 'pnpm --dir BrowserExtension install');
-        } else {
-          blockers.push({
-            rule: 'biome',
-            message: 'BrowserExtension Biome check failed. Run `pnpm --dir BrowserExtension format`.',
-            detail: (r.stdout || r.stderr).trim().slice(0, 600),
-          });
-        }
-      }
-    } else {
-      recordMissingTool('pnpm/biome', 'TypeScript', 'Install pnpm and run pnpm --dir BrowserExtension install');
+  // 2. TypeScript / React workspace packages
+  for (const workspace of ['BrowserExtension', 'Packages/VoiceControlUI']) {
+    const prefix = `${workspace}/`;
+    const tsFiles = existing.filter(
+      (file) => file.startsWith(prefix) && /\.(ts|tsx|js|mjs|json|css)$/i.test(file) &&
+        !file.includes('/dist/') && !file.includes('/node_modules/'),
+    );
+    if (!tsFiles.length) continue;
+
+    const workspaceDir = path.join(root, workspace);
+    const biomeBin = path.join(workspaceDir, 'node_modules/.bin/biome');
+    if (!fs.existsSync(biomeBin)) {
+      recordMissingTool('biome', workspace, 'pnpm -w install --frozen-lockfile');
+      continue;
+    }
+    const r = runCmd(biomeBin, ['check', ...tsFiles.map((file) => file.slice(prefix.length))], workspaceDir);
+    if (!r.ok) {
+      blockers.push({
+        rule: 'biome',
+        message: `${workspace} Biome check failed. Run \`pnpm --dir ${workspace} format\`.`,
+        detail: (r.stdout || r.stderr).trim().slice(0, 600),
+      });
     }
   }
 
@@ -452,7 +445,11 @@ function detectAffectedModules(root, changedFiles) {
     else if (f.startsWith('Packages/VoiceInputCore/')) mods.add('core');
     else if (f.startsWith('MCPBridge/')) mods.add('mcp');
     else if (f.startsWith('BrowserExtension/')) mods.add('extension');
-    else if (f.startsWith('BrowserBridge/')) mods.add('bridge');
+    else if (f.startsWith('Packages/VoiceControlUI/') || f === 'pnpm-lock.yaml' || f === 'pnpm-workspace.yaml') {
+      mods.add('control-ui');
+      mods.add('extension');
+      mods.add('app');
+    } else if (f.startsWith('BrowserBridge/')) mods.add('bridge');
     else if (
       f.startsWith('Windows/') ||
       /\.(rs|cpp|cc|hpp)$/.test(f) ||
@@ -491,6 +488,9 @@ function detectAffectedModules(root, changedFiles) {
   }
   if (mods.has('extension') && fs.existsSync(path.join(root, 'BrowserExtension/package.json'))) {
     tests.push('pnpm --dir BrowserExtension typecheck && pnpm --dir BrowserExtension test');
+  }
+  if (mods.has('control-ui')) {
+    tests.push('pnpm --dir Packages/VoiceControlUI typecheck && pnpm --dir Packages/VoiceControlUI test');
   }
   if (mods.has('bridge') && fs.existsSync(path.join(root, 'BrowserBridge/go.mod'))) {
     tests.push('cd BrowserBridge && go test -race ./...');

@@ -305,9 +305,7 @@ async function runRealBridgeLoop({ bridgeDir, controlSock, panelPage, fixturePag
     }
     const imageBlock = (shotResp?.result?.content ?? []).find((c) => c.type === 'image');
     if (!imageBlock || typeof imageBlock.data !== 'string' || imageBlock.data.length < 100) {
-      throw new Error(
-        `browser_screenshot returned invalid image content: ${JSON.stringify(shotResp)}`,
-      );
+      throw new Error('browser_screenshot returned invalid image content');
     }
 
     // Cleanly end external MCP session
@@ -320,7 +318,7 @@ async function runRealBridgeLoop({ bridgeDir, controlSock, panelPage, fixturePag
     }
 
     return {
-      pairedCode: pairResp.code,
+      paired: true,
       connectedBrowsers: health.connectedBrowsers,
       snapshotId: snapIdMatch[1],
       clickedRef: Number(btnRefMatch[1]),

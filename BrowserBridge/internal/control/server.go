@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/daubert/voiceinput/browser-bridge/internal/logging"
 )
@@ -27,10 +28,10 @@ type Server struct {
 	onAttachNative StreamHandler
 	onAttachMCP    StreamHandler
 
-	mu     sync.Mutex
-	ln     net.Listener
-	closed bool
-	wg     sync.WaitGroup
+	mu   sync.Mutex
+	ln   net.Listener
+	done chan struct{}
+	wg   sync.WaitGroup
 }
 
 // NewServer creates a local control plane Server.
@@ -39,6 +40,7 @@ func NewServer(addr string, handler Handler, logger *logging.RedactedLogger) *Se
 		addr:    addr,
 		handler: handler,
 		logger:  logger,
+		done:    make(chan struct{}),
 	}
 }
 
@@ -71,11 +73,13 @@ func (s *Server) Start(ctx context.Context) error {
 // Close stops accepting new connections and removes the socket file.
 func (s *Server) Close() error {
 	s.mu.Lock()
-	if s.closed {
+	select {
+	case <-s.done:
 		s.mu.Unlock()
 		return nil
+	default:
+		close(s.done)
 	}
-	s.closed = true
 	ln := s.ln
 	s.mu.Unlock()
 
@@ -95,13 +99,14 @@ func (s *Server) acceptLoop(ctx context.Context, ln net.Listener) {
 			if errors.Is(err, net.ErrClosed) {
 				return
 			}
-			s.mu.Lock()
-			closed := s.closed
-			s.mu.Unlock()
-			if closed || ctx.Err() != nil {
+			select {
+			case <-s.done:
 				return
+			case <-ctx.Done():
+				return
+			default:
+				continue
 			}
-			continue
 		}
 		s.wg.Add(1)
 		go func(c net.Conn) {
@@ -129,6 +134,15 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 				Error:   &RPCError{Code: -32700, Message: "parse error"},
 			})
 			continue
+		}
+		if req.Method == MethodSubscribeStatus {
+			if source, ok := s.handler.(statusSource); ok {
+				if req.ID == nil {
+					continue
+				}
+				s.serveStatus(ctx, conn, scanner, req.ID, source)
+				return
+			}
 		}
 		if req.Method == MethodAttachNativeHost || req.Method == MethodAttachMCPStdio {
 			s.mu.Lock()
@@ -158,6 +172,65 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 		resp := s.dispatch(ctx, req)
 		if req.ID != nil {
 			_ = enc.Encode(resp)
+		}
+	}
+}
+
+type statusSource interface {
+	StatusSnapshot() StatusSnapshot
+}
+
+type statusNotification struct {
+	JSONRPC string         `json:"jsonrpc"`
+	Method  string         `json:"method"`
+	Params  StatusSnapshot `json:"params"`
+}
+
+// serveStatus reserves this connection for status updates. Closing it unsubscribes.
+// Sample operational state together and coalesce intermediate changes between samples.
+func (s *Server) serveStatus(ctx context.Context, conn net.Conn, scanner *bufio.Scanner, id any, source statusSource) {
+	disconnected := make(chan struct{})
+	go func() {
+		defer close(disconnected)
+		// Read once to detect EOF or an unexpected request on the dedicated stream.
+		scanner.Scan()
+	}()
+	defer func() {
+		_ = conn.Close()
+		<-disconnected
+	}()
+
+	enc := json.NewEncoder(conn)
+	send := func(message any) error {
+		if err := conn.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			return err
+		}
+		return enc.Encode(message)
+	}
+
+	last := source.StatusSnapshot()
+	if err := send(RPCResponse{JSONRPC: "2.0", ID: id, Result: last}); err != nil {
+		return
+	}
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-disconnected:
+			return
+		case <-ctx.Done():
+			return
+		case <-s.done:
+			return
+		case <-ticker.C:
+			next := source.StatusSnapshot()
+			if next == last {
+				continue
+			}
+			if err := send(statusNotification{JSONRPC: "2.0", Method: MethodStatusChanged, Params: next}); err != nil {
+				return
+			}
+			last = next
 		}
 	}
 }
