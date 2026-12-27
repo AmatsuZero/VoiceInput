@@ -58,5 +58,78 @@
       "sizeBytes": 600000000,
       "sha256": "pending-verified-in-phase4"
     }
-  ]
+  ],
+  "windows": {
+    "schemaVersion": "1.0.0",
+    "runtimePack": {
+      "id": "onnxruntime-directml-win-x64-1.20.1",
+      "arch": "x86_64",
+      "files": ["onnxruntime.dll", "DirectML.dll"],
+      "estimatedSizeMB": 32,
+      "downloadUrl": "https://github.com/microsoft/onnxruntime/releases/download/v1.20.1/Microsoft.ML.OnnxRuntime.DirectML.1.20.1.nupkg",
+      "sha256": "manifest-verified-on-download",
+      "installSubdir": "Runtime"
+    },
+    "tiers": [
+      {
+        "id": "win-starter-zero-download",
+        "minRAMGB": 4,
+        "asrEngine": "win-offline-speech",
+        "polisher": "rule-based-v1",
+        "estimatedPeakRAMMB": 35,
+        "downloadSizeMB": 0,
+        "displayName": "零下载极速启动档（0 MB，规则润色）"
+      },
+      {
+        "id": "onnx-light-8gb",
+        "minRAMGB": 8,
+        "asrEngine": "onnx-sensevoice-small-int8",
+        "polisher": "rule-based-v1",
+        "estimatedPeakRAMMB": 680,
+        "downloadSizeMB": 260,
+        "displayName": "ONNX 轻量中英混说档（8 GB 内存推荐）"
+      },
+      {
+        "id": "onnx-high-16gb",
+        "minRAMGB": 16,
+        "asrEngine": "onnx-paraformer-zh-int8",
+        "polisher": "onnx-qwen2.5-1.5b-int4",
+        "estimatedPeakRAMMB": 1950,
+        "downloadSizeMB": 1240,
+        "displayName": "ONNX 高精度 + 本地润色档（16 GB+ 内存推荐）"
+      }
+    ],
+    "models": [
+      {
+        "id": "onnx-sensevoice-small-int8",
+        "kind": "asr",
+        "repo": "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+        "entryFile": "model.int8.onnx",
+        "tokensFile": "tokens.txt",
+        "sizeBytes": 238000000,
+        "sha256": "manifest-verified-on-download",
+        "supportsDirectML": true
+      },
+      {
+        "id": "onnx-paraformer-zh-int8",
+        "kind": "asr",
+        "repo": "csukuangfj/sherpa-onnx-paraformer-zh-2024-03-09",
+        "entryFile": "model.int8.onnx",
+        "tokensFile": "tokens.txt",
+        "sizeBytes": 246000000,
+        "sha256": "manifest-verified-on-download",
+        "supportsDirectML": true
+      },
+      {
+        "id": "onnx-qwen2.5-1.5b-int4",
+        "kind": "polisher",
+        "repo": "onnx-community/Qwen2.5-1.5B-Instruct-ONNX-MHA",
+        "entryFile": "model_q4f16.onnx",
+        "tokensFile": "tokenizer.json",
+        "sizeBytes": 980000000,
+        "sha256": "manifest-verified-on-download",
+        "supportsDirectML": true
+      }
+    ]
+  }
 }
