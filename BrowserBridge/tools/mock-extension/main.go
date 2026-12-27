@@ -24,6 +24,7 @@ func main() {
 	safariToken := flag.String("safari-token", "", "Safari App Group rotating token")
 	pairCode := flag.String("pair-code", "", "Optional 6-digit pairing code for first-time pairing")
 	autoAcceptExt := flag.Bool("auto-accept-external", true, "Auto-accept task.external_request from Manus/external MCP clients")
+	approvalDecision := flag.String("approval", "approve", "Decision for approval.request (approve|reject|takeover)")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -139,6 +140,25 @@ func main() {
 				})
 				_ = sendEnv(rej)
 			}
+
+		case protocol.TypeApprovalRequest:
+			var req protocol.ApprovalRequestPayload
+			_ = env.DecodePayload(&req)
+			resp, _ := protocol.NewEnvelope(protocol.TypeApprovalRespond, protocol.ApprovalRespondPayload{
+				RequestID: req.RequestID,
+				TaskID:    req.TaskID,
+				Decision:  *approvalDecision,
+			})
+			_ = sendEnv(resp)
+
+		case protocol.TypeTakeoverRequest:
+			var req protocol.TakeoverRequestPayload
+			_ = env.DecodePayload(&req)
+			resp, _ := protocol.NewEnvelope(protocol.TypeTakeoverResume, protocol.TakeoverResumePayload{
+				RequestID: req.RequestID,
+				TaskID:    req.TaskID,
+			})
+			_ = sendEnv(resp)
 
 		case protocol.TypeCommandQueryCache:
 			var q protocol.CommandQueryCachePayload

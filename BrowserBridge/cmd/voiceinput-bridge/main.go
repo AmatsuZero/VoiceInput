@@ -17,7 +17,9 @@ import (
 	"github.com/daubert/voiceinput/browser-bridge/internal/gateway"
 	"github.com/daubert/voiceinput/browser-bridge/internal/lifecycle"
 	"github.com/daubert/voiceinput/browser-bridge/internal/logging"
+	"github.com/daubert/voiceinput/browser-bridge/internal/mcpserver"
 	"github.com/daubert/voiceinput/browser-bridge/internal/protocol"
+	"github.com/daubert/voiceinput/browser-bridge/internal/safety"
 	"github.com/daubert/voiceinput/browser-bridge/internal/shim"
 )
 
@@ -63,6 +65,9 @@ type daemonApp struct {
 	pairing        *gateway.PairingManager
 	gwServer       *gateway.Server
 	browserDriver  *driver.WebExtensionDriver
+	safetyGate     *safety.Gate
+	leases         *mcpserver.LeaseManager
+	mcpCore        *mcpserver.Core
 	wsPort         int
 	exePath        string
 
@@ -169,12 +174,33 @@ func runDaemon(args []string) int {
 
 	registry := gateway.NewClientRegistry()
 	webDriver := driver.NewWebExtensionDriver(registry)
+	riskEngine, err := safety.NewRiskEngine("")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "init risk engine: %v\n", err)
+		return 1
+	}
+	safetyGate := safety.NewGate(registry, 0, 0)
+	leaseMgr := mcpserver.NewLeaseManager(mcpserver.LeaseManagerOptions{
+		Registry:              registry,
+		Driver:                webDriver,
+		Gate:                  safetyGate,
+		AllowExternalNoPrompt: cfg.AllowExternalMCP,
+	})
+	mcpCore := mcpserver.NewCore(mcpserver.CoreOptions{
+		Leases:     leaseMgr,
+		Driver:     webDriver,
+		Gate:       safetyGate,
+		RiskEngine: riskEngine,
+		Pairing:    pairingMgr,
+		Logger:     logger,
+	})
 	registry.SetLifecycleHooks(
 		func(info gateway.ClientInfo, _ protocol.HelloPayload) {
 			webDriver.NotifyClientConnected(info.ClientInstanceID)
 		},
 		func(clientID string) {
 			webDriver.NotifyClientDisconnected(clientID)
+			safetyGate.InvalidateClientRequests(clientID)
 		},
 	)
 
@@ -185,11 +211,15 @@ func runDaemon(args []string) int {
 		journalStore:    journalStore,
 		pairing:         pairingMgr,
 		browserDriver:   webDriver,
+		safetyGate:      safetyGate,
+		leases:          leaseMgr,
+		mcpCore:         mcpCore,
 		exePath:         exePath,
 		shutdownReason:  lifecycle.ExitCleanShutdown,
 		shutdownCh:      make(chan struct{}),
 		interruptedTask: interrupted,
 	}
+	mcpCore.SetAuditHandler(app.handleToolAudit)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -200,6 +230,7 @@ func runDaemon(args []string) int {
 		Logger:      logger,
 		AckProvider: app.buildHelloAck,
 		OnMessage:   app.handleExtensionEnvelope,
+		MCPHandler:  mcpCore.HTTPHandler(),
 	})
 	boundPort, err := gwSrv.Start(ctx, cfg.WSPort)
 	if err != nil {
@@ -211,7 +242,7 @@ func runDaemon(args []string) int {
 	app.wsPort = boundPort
 
 	ctrlSrv := control.NewServer(cfg.Paths.ControlSocket, app, logger)
-	ctrlSrv.SetStreamHandlers(gwSrv.ServeNativeStream, nil)
+	ctrlSrv.SetStreamHandlers(gwSrv.ServeNativeStream, mcpCore.ServeStdioConn)
 	if err := ctrlSrv.Start(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "start control server: %v\n", err)
 		return 1
@@ -290,7 +321,7 @@ func (a *daemonApp) Health(_ context.Context) (control.HealthResult, error) {
 		RSSBytes:        ms.Sys,
 		VoiceAvailable:  a.cfg.MockVoice,
 		ConnectedCount:  connCount,
-		ActiveTask:      nil,
+		ActiveTask:      a.leases.ActiveSummary(),
 		AvailableAgents: []protocol.AgentAvailability{},
 		CircuitBreaker:  st.CircuitBreaker,
 		LogPath:         a.logger.CurrentLogPath(),
@@ -326,7 +357,7 @@ func (a *daemonApp) buildHelloAck() protocol.HelloAckPayload {
 		DaemonVersion:   config.Version,
 		AvailableAgents: []protocol.AgentAvailability{},
 		VoiceAvailable:  a.cfg.MockVoice,
-		ActiveTask:      nil,
+		ActiveTask:      a.leases.ActiveSummary(),
 		InterruptedTask: interrupted,
 	}
 }
@@ -337,6 +368,66 @@ func (a *daemonApp) handleExtensionEnvelope(_ context.Context, _ string, env pro
 		var res protocol.CommandResultPayload
 		if err := env.DecodePayload(&res); err == nil && a.browserDriver != nil {
 			a.browserDriver.HandleCommandResult(res)
+		}
+	case protocol.TypeApprovalRespond:
+		var resp protocol.ApprovalRespondPayload
+		if err := env.DecodePayload(&resp); err == nil && a.safetyGate != nil {
+			a.safetyGate.HandleApprovalRespond(resp)
+		}
+	case protocol.TypeTakeoverResume:
+		var resp protocol.TakeoverResumePayload
+		if err := env.DecodePayload(&resp); err == nil && a.safetyGate != nil {
+			a.safetyGate.HandleTakeoverResume(resp)
+		}
+	case protocol.TypeTaskExternalAccept:
+		var acc protocol.TaskExternalAcceptPayload
+		if err := env.DecodePayload(&acc); err == nil && a.leases != nil {
+			a.leases.HandleExternalAccept(acc)
+		}
+	case protocol.TypeTaskExternalReject:
+		var rej protocol.TaskExternalRejectPayload
+		if err := env.DecodePayload(&rej); err == nil && a.leases != nil {
+			a.leases.HandleExternalReject(rej)
+		}
+	case protocol.TypeTaskCancel:
+		var st protocol.TaskCancelPayload
+		if err := env.DecodePayload(&st); err == nil && a.leases != nil {
+			a.leases.StopActiveTask(st.TaskID, "stopped_by_user")
+		}
+	case protocol.TypeTaskScopeUpdate:
+		var su protocol.TaskScopeUpdatePayload
+		if err := env.DecodePayload(&su); err == nil && a.leases != nil {
+			if cur := a.leases.Active(); cur != nil && cur.TaskID == su.TaskID {
+				cur.Scope.MergeUserApprovedTabs(su.AllowedTabIDs)
+			}
+		}
+	}
+}
+
+func (a *daemonApp) handleToolAudit(ev mcpserver.ToolAuditEvent) {
+	a.logger.Info("mcp_tool_call", map[string]any{
+		"component":  "mcpserver",
+		"taskId":     ev.TaskID,
+		"sessionId":  ev.SessionID,
+		"tool":       ev.ToolName,
+		"durationMs": ev.DurationMs,
+		"status":     ev.Status,
+		"errorCode":  string(ev.ErrorCode),
+	})
+	if a.gwServer != nil && ev.ClientID != "" {
+		msg, err := protocol.NewEnvelope(protocol.TypeTaskEvent, protocol.TaskEventPayload{
+			Kind:         "mcp_call",
+			TaskID:       ev.TaskID,
+			SessionID:    ev.SessionID,
+			WindowID:     ev.WindowID,
+			ToolName:     ev.ToolName,
+			RedactedArgs: ev.RedactedArgs,
+			DurationMs:   ev.DurationMs,
+			ErrorCode:    ev.ErrorCode,
+			Status:       ev.Status,
+		})
+		if err == nil {
+			_ = a.gwServer.Registry().SendTo(ev.ClientID, msg)
 		}
 	}
 }
@@ -373,6 +464,9 @@ func (a *daemonApp) ResetPairings(_ context.Context) error {
 }
 
 func (a *daemonApp) StopActiveTask(_ context.Context) (bool, error) {
+	if a.leases != nil {
+		return a.leases.StopActiveTask("", "stopped_by_rpc"), nil
+	}
 	return false, nil
 }
 
@@ -413,23 +507,10 @@ func runMCPStdioShim(args []string) int {
 		return 2
 	}
 	exePath, _ := os.Executable()
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	_, blocked, err := control.EnsureDaemonReady(ctx, cfg.Paths, exePath, nil)
-	if err != nil {
-		if blocked != nil {
-			b, _ := json.Marshal(map[string]any{
-				"jsonrpc": "2.0",
-				"error": map[string]any{
-					"code":    -32001,
-					"message": blocked.Message,
-					"data":    blocked,
-				},
-			})
-			_, _ = os.Stdout.Write(append(b, '\n'))
-			return 1
-		}
+	if err := shim.RunMCPStdio(ctx, cfg.Paths, exePath, nil, os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "mcp-stdio shim error: %v\n", err)
 		return 1
 	}

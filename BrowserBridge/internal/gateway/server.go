@@ -81,14 +81,20 @@ func NewServer(opts Options) *Server {
 	s.mux.HandleFunc("/ext/v1", s.handleExtensionWS)
 	s.mux.HandleFunc("/healthz", s.handleHealthz)
 	if opts.MCPHandler != nil {
-		s.mux.Handle("/mcp", opts.MCPHandler)
+		s.MountMCP(opts.MCPHandler)
 	}
 	return s
 }
 
 // MountMCP attaches the Streamable HTTP MCP handler at /mcp before Start().
 func (s *Server) MountMCP(h http.Handler) {
-	s.mux.Handle("/mcp", h)
+	s.mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.isValidLoopbackHost(r.Host) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
 }
 
 // Start binds strictly on 127.0.0.1 using preferredPort or the fixed pool 19210->19211->19212.
@@ -189,7 +195,8 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) isValidLoopbackHost(host string) bool {
 	expected := "127.0.0.1:" + strconv.Itoa(s.boundPort)
-	return host == expected || host == "127.0.0.1"
+	expectedLocal := "localhost:" + strconv.Itoa(s.boundPort)
+	return host == expected || host == "127.0.0.1" || host == expectedLocal || host == "localhost"
 }
 
 func isAllowedExtensionOrigin(origin string) bool {
