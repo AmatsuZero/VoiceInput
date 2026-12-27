@@ -1,0 +1,125 @@
+{
+  "schemaVersion": "1.0",
+  "apps": [
+    {
+      "appId": "browser",
+      "displayName": "浏览器 (Chrome / Safari / Firefox)",
+      "bundleIds": [
+        "com.google.Chrome",
+        "com.apple.Safari",
+        "org.mozilla.firefox",
+        "com.microsoft.edgemac"
+      ],
+      "driverType": "browser_extension",
+      "defaultEnabled": true,
+      "undoTier": "tier3_manual_only",
+      "supportsPreview": true,
+      "supportsHostPanel": true,
+      "setupMode": "builtin_extension"
+    },
+    {
+      "appId": "blender",
+      "displayName": "Blender",
+      "bundleIds": [
+        "org.blenderfoundation.blender"
+      ],
+      "appPaths": [
+        "/Applications/Blender.app"
+      ],
+      "driverType": "external_mcp_proxy",
+      "defaultEnabled": false,
+      "undoTier": "tier2_hub_snapshot",
+      "supportsPreview": true,
+      "supportsHostPanel": false,
+      "setupMode": "managed_runtime",
+      "mcpTransport": {
+        "type": "stdio",
+        "command": "uvx",
+        "args": [
+          "blender-mcp"
+        ],
+        "hostProbeAddr": "127.0.0.1:9876"
+      }
+    },
+    {
+      "appId": "davinci_resolve",
+      "displayName": "达芬奇 DaVinci Resolve Studio",
+      "bundleIds": [
+        "com.blackmagic-design.DaVinciResolve"
+      ],
+      "appPaths": [
+        "/Applications/DaVinci Resolve/DaVinci Resolve.app"
+      ],
+      "driverType": "external_mcp_proxy",
+      "defaultEnabled": false,
+      "undoTier": "tier2_hub_snapshot",
+      "supportsPreview": true,
+      "supportsHostPanel": false,
+      "setupMode": "native_host_mcp",
+      "minVersion": "21.1",
+      "requiresStudioEdition": true,
+      "mcpTransport": {
+        "type": "streamable_http",
+        "url": "http://127.0.0.1:19850/mcp"
+      }
+    },
+    {
+      "appId": "photoshop",
+      "displayName": "Adobe Photoshop",
+      "bundleIds": [
+        "com.adobe.Photoshop"
+      ],
+      "appPaths": [
+        "/Applications/Adobe Photoshop 2026/Adobe Photoshop 2026.app",
+        "/Applications/Adobe Photoshop 2025/Adobe Photoshop 2025.app"
+      ],
+      "driverType": "plugin_ws",
+      "defaultEnabled": false,
+      "undoTier": "tier1_native_transaction",
+      "supportsPreview": true,
+      "supportsHostPanel": true,
+      "setupMode": "bundled_uxp_plugin"
+    },
+    {
+      "appId": "sketch",
+      "displayName": "Sketch",
+      "bundleIds": [
+        "com.bohemiancoding.sketch3"
+      ],
+      "appPaths": [
+        "/Applications/Sketch.app"
+      ],
+      "driverType": "external_mcp_proxy",
+      "defaultEnabled": false,
+      "undoTier": "tier3_manual_only",
+      "supportsPreview": false,
+      "supportsHostPanel": false,
+      "setupMode": "native_host_mcp",
+      "mcpTransport": {
+        "type": "stdio",
+        "command": "sketch-mcp",
+        "args": []
+      }
+    },
+    {
+      "appId": "figma",
+      "displayName": "Figma",
+      "bundleIds": [
+        "com.figma.Desktop"
+      ],
+      "appPaths": [
+        "/Applications/Figma.app"
+      ],
+      "driverType": "external_mcp_proxy",
+      "defaultEnabled": false,
+      "undoTier": "tier3_manual_only",
+      "supportsPreview": false,
+      "supportsHostPanel": false,
+      "setupMode": "external_mcp_guide",
+      "mcpTransport": {
+        "type": "streamable_http",
+        "url": "http://127.0.0.1:3845/mcp"
+      }
+    }
+  ]
+}

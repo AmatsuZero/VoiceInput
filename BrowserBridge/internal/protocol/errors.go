@@ -35,6 +35,14 @@ const (
 	ErrAgentNotInstalled       ErrorCode = "AGENT_NOT_INSTALLED"
 	ErrAgentSandboxUnsupported ErrorCode = "AGENT_SANDBOX_UNSUPPORTED"
 	ErrAgentCrashed            ErrorCode = "AGENT_CRASHED"
+	ErrAgentNotLoggedIn        ErrorCode = "AGENT_NOT_LOGGED_IN"
+	ErrToolBlockedByPolicy     ErrorCode = "TOOL_BLOCKED_BY_POLICY"
+	ErrAppOutOfScope           ErrorCode = "APP_OUT_OF_SCOPE"
+	ErrAppOffline              ErrorCode = "APP_OFFLINE"
+	ErrDocumentChanged         ErrorCode = "DOCUMENT_CHANGED"
+	ErrPostTaskManualEdit      ErrorCode = "POST_TASK_MANUAL_EDIT"
+	ErrCheckpointFailed        ErrorCode = "CHECKPOINT_FAILED"
+	ErrStoppingHostOp          ErrorCode = "STOPPING_HOST_OP"
 )
 
 // CodedError represents a structured error with an ErrorCode and human-readable detail.

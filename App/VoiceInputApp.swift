@@ -19,6 +19,7 @@ final class VoiceInputAppDelegate: NSObject, NSApplicationDelegate {
     private var islandController: DynamicIslandController!
     private var trayController: TrayController!
     private var mcpHost: LocalMCPHost!
+    private let bridgeDaemonManager = BridgeDaemonManager()
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
 
@@ -50,6 +51,7 @@ final class VoiceInputAppDelegate: NSObject, NSApplicationDelegate {
         self.islandController = DynamicIslandController(controller: controller)
         self.trayController = TrayController(controller: controller)
         self.mcpHost = LocalMCPHost(controller: controller)
+        bridgeDaemonManager.start()
 
         controller.onMCPToggleChanged = { [weak self] enabled in
             self?.mcpHost.setEnabled(enabled)
@@ -68,6 +70,10 @@ final class VoiceInputAppDelegate: NSObject, NSApplicationDelegate {
         if !UserDefaults.standard.bool(forKey: "voiceinput.hasCompletedOnboarding") {
             showOnboardingWindow()
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        bridgeDaemonManager.stop()
     }
 
     func showSettingsWindow(initialTab: Int = 0) {

@@ -27,6 +27,10 @@ format:
 		echo "[format] BrowserExtension (Biome)..."; \
 		pnpm --dir BrowserExtension format; \
 	fi
+	@if [ -f Packages/VoiceControlUI/package.json ] && [ -x Packages/VoiceControlUI/node_modules/.bin/biome ]; then \
+		echo "[format] VoiceControlUI (Biome)..."; \
+		pnpm --dir Packages/VoiceControlUI format; \
+	fi
 	@if [ -f BrowserBridge/go.mod ] && command -v gofmt >/dev/null 2>&1; then \
 		echo "[format] BrowserBridge (gofmt)..."; \
 		gofmt -w BrowserBridge; \
@@ -56,6 +60,10 @@ lint:
 		echo "[lint] BrowserExtension (Biome + TypeScript)..."; \
 		pnpm --dir BrowserExtension lint && pnpm --dir BrowserExtension typecheck; \
 	fi
+	@if [ -f Packages/VoiceControlUI/package.json ] && [ -x Packages/VoiceControlUI/node_modules/.bin/biome ]; then \
+		echo "[lint] VoiceControlUI (Biome + TypeScript)..."; \
+		pnpm --dir Packages/VoiceControlUI lint && pnpm --dir Packages/VoiceControlUI typecheck; \
+	fi
 	@if [ -f BrowserBridge/go.mod ] && command -v go >/dev/null 2>&1; then \
 		echo "[lint] BrowserBridge (go vet)..."; \
 		(cd BrowserBridge && go vet ./...); \
@@ -73,6 +81,10 @@ test:
 	@if [ -f BrowserExtension/package.json ]; then \
 		echo "[test] BrowserExtension (Vitest)..."; \
 		pnpm --dir BrowserExtension test; \
+	fi
+	@if [ -f Packages/VoiceControlUI/package.json ]; then \
+		echo "[test] VoiceControlUI (Vitest)..."; \
+		pnpm --dir Packages/VoiceControlUI test; \
 	fi
 	@if [ -f BrowserBridge/go.mod ] && command -v go >/dev/null 2>&1; then \
 		echo "[test] BrowserBridge (go test -race)..."; \

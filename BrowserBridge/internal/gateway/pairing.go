@@ -53,10 +53,10 @@ type PairingManager struct {
 	safariToken   string
 	externalToken string
 
-	activeCode      string
-	codeExpiresAt   time.Time
-	failedAttempts  int
-	lockedUntil     time.Time
+	activeCode     string
+	codeExpiresAt  time.Time
+	failedAttempts int
+	lockedUntil    time.Time
 }
 
 // NewPairingManager loads persisted pairings and generates a fresh per-boot Safari token.

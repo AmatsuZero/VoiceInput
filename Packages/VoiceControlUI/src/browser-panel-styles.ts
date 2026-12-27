@@ -1,4 +1,4 @@
-export const PANEL_CSS = `
+export const BROWSER_PANEL_CSS = `
 :host, .vi-root {
   all: initial;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
@@ -235,7 +235,7 @@ export const PANEL_CSS = `
 
 .vi-step-list {
   list-style: none;
-  margin: 0;
+  margin: 10px 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -264,7 +264,7 @@ export const PANEL_CSS = `
 }
 .vi-step-icon.done { background: #10b981; color: #fff; }
 .vi-step-icon.running { background: #2563eb; color: #fff; }
-.vi-step-icon.waiting { background: #f59e0b; color: #fff; }
+.vi-step-icon.warning { background: #f59e0b; color: #fff; }
 .vi-step-icon.error { background: #ef4444; color: #fff; }
 
 .vi-mcp-toggle {

@@ -48,7 +48,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: BrowserExtension/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Build Linux voiceinput-bridge binary
         working-directory: BrowserBridge
@@ -57,7 +57,7 @@ jobs:
       - name: Build all 3 MV3 extension bundles and verify contracts
         working-directory: BrowserExtension
         run: |
-          pnpm install --frozen-lockfile
+          pnpm -w install --frozen-lockfile
           pnpm build:all
           node scripts/verify-contracts.mjs
 
@@ -132,12 +132,12 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: BrowserExtension/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Build all 3 MV3 extension bundles and verify contracts
         working-directory: BrowserExtension
         run: |
-          pnpm install --frozen-lockfile
+          pnpm -w install --frozen-lockfile
           pnpm build:all
           node scripts/verify-contracts.mjs
 
@@ -200,7 +200,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: BrowserExtension/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Run native macOS BrowserBridge race tests and build darwin-arm64 binary
         working-directory: BrowserBridge
@@ -211,7 +211,7 @@ jobs:
 
       - name: Install extension dependencies
         working-directory: BrowserExtension
-        run: pnpm install --frozen-lockfile
+        run: pnpm -w install --frozen-lockfile
 
       - name: Run 10-case multi-browser P2P suite on native macOS darwin-arm64 (incl. Safari .appex)
         env:
@@ -238,6 +238,7 @@ jobs:
             -configuration Release \
             -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath DerivedData \
+            -clonedSourcePackagesDirPath DerivedData/SourcePackages \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \

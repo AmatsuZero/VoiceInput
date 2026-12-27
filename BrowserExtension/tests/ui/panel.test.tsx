@@ -1,12 +1,13 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
-import { PanelApp } from '../../src/shared/ui/PanelApp';
-import type { PanelClientBridge } from '../../src/shared/ui/bridge';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PanelStateSnapshot } from '../../src/shared/background/session-store';
 import {
   CURRENT_DISCLAIMER_VERSION,
   createDefaultSettings,
 } from '../../src/shared/policy/settings-store';
+import type { PanelClientBridge } from '../../src/shared/ui/bridge';
+import { adaptBrowserBridgeToControlPanel } from '../../src/shared/ui/control-bridge-adapter';
+import { PanelApp } from '../../src/shared/ui/PanelApp';
 
 function makeSnapshot(overrides: Partial<PanelStateSnapshot> = {}): PanelStateSnapshot {
   return {
@@ -100,6 +101,48 @@ describe('PanelApp UI flows', () => {
     vi.useRealTimers();
   });
 
+  it('maps browser state and preserves the host approval decision through the shared bridge', async () => {
+    const { bridge } = makeMockBridge(
+      makeSnapshot({
+        task: {
+          taskId: 'task-browser',
+          sessionId: 'session-browser',
+          windowId: 1,
+          prompt: '总结网页',
+          agentId: 'claude-code',
+          phase: 'done',
+          allowedTabIds: [10],
+          agentCreatedTabIds: [],
+          steps: [{ stepId: 'step-1', summary: '读取网页', status: 'done', updatedAt: 10 }],
+          mcpLogs: [],
+          pendingApproval: null,
+          pendingTakeover: null,
+          message: '已读取',
+          errorCode: null,
+          recoverable: false,
+          startedAt: 1,
+        },
+      }),
+    );
+    const control = adaptBrowserBridgeToControlPanel(bridge);
+
+    expect(await control.getSnapshot()).toMatchObject({
+      availableAgents: [{ available: true }, { available: true }],
+      task: {
+        phase: 'completed',
+        statusText: '已读取',
+        undoTier: 'tier3_manual_only',
+        canRollback: false,
+        steps: [{ id: 'step-1', title: '读取网页', status: 'done', timestamp: 10 }],
+      },
+    });
+    render(<PanelApp bridge={bridge} />);
+    expect(await screen.findByTestId('task-timeline')).toHaveTextContent('读取网页');
+    expect(await screen.findByTestId('browser-manual-undo')).toHaveTextContent('撤销');
+    await control.decideApproval('approval-browser', 'deny');
+    expect(bridge.respondApproval).toHaveBeenCalledWith('approval-browser', 'reject');
+  });
+
   it('requires explicit checkbox agreement on first-run DisclaimerGate before unlocking panel', async () => {
     const initial = makeSnapshot({
       settings: { ...createDefaultSettings(), disclaimerAcceptedVersion: null },
@@ -108,6 +151,7 @@ describe('PanelApp UI flows', () => {
 
     render(<PanelApp bridge={bridge} />);
     await screen.findByTestId('disclaimer-gate');
+    expect(screen.getByTestId('control-panel-browser')).toBeInTheDocument();
 
     const acceptBtn = screen.getByTestId('disclaimer-accept-btn') as HTMLButtonElement;
     expect(acceptBtn.disabled).toBe(true);
@@ -183,6 +227,24 @@ describe('PanelApp UI flows', () => {
     });
   });
 
+  it('cancels voice auto-send when the connection drops during the countdown', async () => {
+    const snapshot = makeSnapshot();
+    const { bridge, emit } = makeMockBridge(snapshot);
+    render(<PanelApp bridge={bridge} />);
+    await screen.findByTestId('idle-welcome');
+    vi.useFakeTimers();
+    const heard = {
+      ...snapshot,
+      voice: { ...snapshot.voice, finalSeq: 1, finalText: '查看当前页面' },
+    };
+    act(() => emit(heard));
+    expect(screen.getByTestId('voice-countdown-bar')).toBeInTheDocument();
+    act(() => emit({ ...heard, connection: { ...heard.connection, state: 'disconnected' } }));
+    act(() => vi.advanceTimersByTime(3000));
+    expect(screen.queryByTestId('voice-countdown-bar')).not.toBeInTheDocument();
+    expect(bridge.startTask).not.toHaveBeenCalled();
+  });
+
   it('renders high-risk approval card, human takeover card, and invokes bridge actions', async () => {
     const initial = makeSnapshot({
       task: {
@@ -195,7 +257,15 @@ describe('PanelApp UI flows', () => {
         allowedTabIds: [10],
         agentCreatedTabIds: [],
         steps: [{ stepId: 's1', summary: '已填写周报', status: 'done', updatedAt: Date.now() }],
-        mcpLogs: [{ id: 'm1', toolName: 'browser.snapshot', status: 'done', durationMs: 80, timestamp: Date.now() }],
+        mcpLogs: [
+          {
+            id: 'm1',
+            toolName: 'browser.snapshot',
+            status: 'done',
+            durationMs: 80,
+            timestamp: Date.now(),
+          },
+        ],
         pendingApproval: {
           requestId: 'apr_1',
           taskId: 't1',

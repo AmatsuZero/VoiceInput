@@ -1,38 +1,36 @@
-import React, { useState } from 'react';
+import { ControlStepList, type ControlTaskState } from '@voiceinput/voice-control-ui';
+import type React from 'react';
+import { useState } from 'react';
 import type { ActiveTaskState } from '../../background/session-store';
 
 interface TaskTimelineProps {
-  task: ActiveTaskState;
+  task: ControlTaskState;
+  browserTask: Pick<ActiveTaskState, 'allowedTabIds' | 'prompt' | 'recoverable' | 'mcpLogs'>;
   onStop: () => void;
   onRetryPrompt?: (prompt: string) => void;
 }
 
-const PHASE_LABELS: Record<ActiveTaskState['phase'], { label: string; badgeClass: string }> = {
+const PHASE_LABELS: Record<ControlTaskState['phase'], { label: string; badgeClass: string }> = {
   idle: { label: '空闲', badgeClass: '' },
   listening: { label: '语音识别中', badgeClass: 'vi-badge-blue' },
   running: { label: '执行中', badgeClass: 'vi-badge-blue' },
   waiting_approval: { label: '等待确认', badgeClass: 'vi-badge-amber' },
   waiting_takeover: { label: '等待人工接管', badgeClass: 'vi-badge-blue' },
   interrupted: { label: '服务中断', badgeClass: 'vi-badge-amber' },
-  done: { label: '已完成', badgeClass: 'vi-badge-green' },
+  waiting_checkpoint_decision: { label: '等待确认', badgeClass: 'vi-badge-amber' },
+  stopping_host_op: { label: '正在停止', badgeClass: 'vi-badge-amber' },
+  rolled_back: { label: '已撤销', badgeClass: 'vi-badge-green' },
+  completed: { label: '已完成', badgeClass: 'vi-badge-green' },
   stopped: { label: '已停止', badgeClass: 'vi-badge-red' },
-  error: { label: '执行出错', badgeClass: 'vi-badge-red' },
+  failed: { label: '执行出错', badgeClass: 'vi-badge-red' },
 };
 
-function stepSymbol(status: 'running' | 'done' | 'error' | 'waiting'): string {
-  switch (status) {
-    case 'done':
-      return '✓';
-    case 'running':
-      return '⋯';
-    case 'waiting':
-      return '!';
-    case 'error':
-      return '×';
-  }
-}
-
-export const TaskTimeline: React.FC<TaskTimelineProps> = ({ task, onStop, onRetryPrompt }) => {
+export const TaskTimeline: React.FC<TaskTimelineProps> = ({
+  task,
+  browserTask,
+  onStop,
+  onRetryPrompt,
+}) => {
   const [showMcp, setShowMcp] = useState(false);
   const phaseInfo = PHASE_LABELS[task.phase];
   const isActive =
@@ -42,12 +40,17 @@ export const TaskTimeline: React.FC<TaskTimelineProps> = ({ task, onStop, onRetr
 
   return (
     <div className="vi-card" data-testid="task-timeline">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 8,
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span className={`vi-badge ${phaseInfo.badgeClass}`}>{phaseInfo.label}</span>
-          <span className="vi-badge">
-            已授权 {task.allowedTabIds.length} 个标签页
-          </span>
+          <span className="vi-badge">已授权 {browserTask.allowedTabIds.length} 个标签页</span>
         </div>
         {isActive && (
           <button
@@ -62,38 +65,35 @@ export const TaskTimeline: React.FC<TaskTimelineProps> = ({ task, onStop, onRetr
         )}
       </div>
 
-      <div className="vi-prompt-bubble">{task.prompt}</div>
+      <div className="vi-prompt-bubble">{browserTask.prompt}</div>
 
-      {task.steps.length > 0 && (
-        <ul className="vi-step-list" style={{ marginTop: 10 }}>
-          {task.steps.map((step) => (
-            <li key={step.stepId} className="vi-step-item">
-              <span className={`vi-step-icon ${step.status}`}>{stepSymbol(step.status)}</span>
-              <span>{step.summary}</span>
-            </li>
-          ))}
-        </ul>
+      <ControlStepList host="browser" steps={task.steps} />
+
+      {task.phase === 'completed' && task.undoTier === 'tier3_manual_only' && (
+        <p className="vi-card-text" data-testid="browser-manual-undo">
+          浏览器操作请使用页面内撤销或返回上一页。
+        </p>
       )}
 
-      {task.message && (
+      {task.statusText && (
         <p
           className="vi-card-text"
           style={{
             marginTop: 10,
             marginBottom: 0,
-            color: task.phase === 'error' || task.phase === 'stopped' ? '#b91c1c' : '#374151',
+            color: task.phase === 'failed' || task.phase === 'stopped' ? '#b91c1c' : '#374151',
           }}
         >
-          {task.message}
+          {task.statusText}
         </p>
       )}
 
-      {task.phase === 'interrupted' && task.recoverable && onRetryPrompt && (
+      {task.phase === 'interrupted' && browserTask.recoverable && onRetryPrompt && (
         <div className="vi-btn-row">
           <button
             type="button"
             className="vi-btn vi-btn-primary"
-            onClick={() => onRetryPrompt(task.prompt)}
+            onClick={() => onRetryPrompt(browserTask.prompt)}
             data-testid="retry-interrupted-btn"
           >
             确认页面无误，重新发起任务
@@ -101,7 +101,7 @@ export const TaskTimeline: React.FC<TaskTimelineProps> = ({ task, onStop, onRetr
         </div>
       )}
 
-      {task.mcpLogs.length > 0 && (
+      {browserTask.mcpLogs.length > 0 && (
         <div>
           <button
             type="button"
@@ -109,11 +109,13 @@ export const TaskTimeline: React.FC<TaskTimelineProps> = ({ task, onStop, onRetr
             onClick={() => setShowMcp((v) => !v)}
             data-testid="toggle-mcp-logs"
           >
-            {showMcp ? '收起底层 MCP 调用明细' : `查看底层 MCP 调用明细（${task.mcpLogs.length}）`}
+            {showMcp
+              ? '收起底层 MCP 调用明细'
+              : `查看底层 MCP 调用明细（${browserTask.mcpLogs.length}）`}
           </button>
           {showMcp && (
             <div className="vi-mcp-log" data-testid="mcp-log-box">
-              {task.mcpLogs.map((log) => (
+              {browserTask.mcpLogs.map((log) => (
                 <div key={log.id}>
                   [{log.status}] {log.toolName}
                   {log.durationMs !== undefined ? ` (${log.durationMs}ms)` : ''}

@@ -12,21 +12,21 @@ import (
 // TaskJournalEntry stores strictly redacted task checkpoint metadata (design §4.5).
 // Prompts, transcripts, DOM contents, form inputs, and screenshots are NEVER stored here.
 type TaskJournalEntry struct {
-	TaskID                string `json:"taskId"`
-	SessionID             string `json:"sessionId"`
-	Origin                string `json:"origin"` // "sidepanel" | "external_mcp"
-	ExternalClientName    string `json:"externalClientName,omitempty"`
-	AgentID               string `json:"agentId,omitempty"`
-	AgentSessionID        string `json:"agentSessionId,omitempty"`
-	AgentPGID             int    `json:"agentPgid,omitempty"`
-	AgentStartTime        int64  `json:"agentStartTime,omitempty"`
-	ClientInstanceID      string `json:"clientInstanceId"`
-	BrowserType           string `json:"browserType,omitempty"`
-	WindowID              int    `json:"windowId"`
-	AllowedTabIDs         []int  `json:"allowedTabIds"`
-	PendingSideEffectCmd  string `json:"pendingSideEffectCmdId,omitempty"`
-	State                 string `json:"state"` // "running" | "awaiting_approval" | "awaiting_takeover" | "interrupted"
-	UpdatedAt             int64  `json:"updatedAt"`
+	TaskID               string `json:"taskId"`
+	SessionID            string `json:"sessionId"`
+	Origin               string `json:"origin"` // "sidepanel" | "external_mcp"
+	ExternalClientName   string `json:"externalClientName,omitempty"`
+	AgentID              string `json:"agentId,omitempty"`
+	AgentSessionID       string `json:"agentSessionId,omitempty"`
+	AgentPGID            int    `json:"agentPgid,omitempty"`
+	AgentStartTime       int64  `json:"agentStartTime,omitempty"`
+	ClientInstanceID     string `json:"clientInstanceId"`
+	BrowserType          string `json:"browserType,omitempty"`
+	WindowID             int    `json:"windowId"`
+	AllowedTabIDs        []int  `json:"allowedTabIds"`
+	PendingSideEffectCmd string `json:"pendingSideEffectCmdId,omitempty"`
+	State                string `json:"state"` // "running" | "awaiting_approval" | "awaiting_takeover" | "interrupted"
+	UpdatedAt            int64  `json:"updatedAt"`
 }
 
 // JournalStore atomically manages 0600 active-task-journal.json.

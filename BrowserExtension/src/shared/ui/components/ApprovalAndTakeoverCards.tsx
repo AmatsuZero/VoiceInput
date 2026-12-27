@@ -1,8 +1,9 @@
-import React from 'react';
+import type { PendingApprovalCard } from '@voiceinput/voice-control-ui';
+import type React from 'react';
 import type { MessagePayloads } from '../../protocol/schema';
 
 interface ApprovalAndTakeoverCardsProps {
-  approval: MessagePayloads['approval.request'] | null;
+  approval: PendingApprovalCard | null;
   takeover: MessagePayloads['takeover.request'] | null;
   onRespondApproval: (requestId: string, decision: 'approve' | 'reject' | 'takeover') => void;
   onResumeTakeover: () => void;
@@ -18,21 +19,32 @@ export const ApprovalAndTakeoverCards: React.FC<ApprovalAndTakeoverCardsProps> =
     <>
       {approval && (
         <div className="vi-card vi-card-warn" data-testid="approval-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: 6,
+            }}
+          >
             <h4 className="vi-card-title" style={{ margin: 0 }}>
               高风险操作，需要你确认
             </h4>
-            <span className="vi-badge vi-badge-amber">{approval.domain}</span>
+            <span className="vi-badge vi-badge-amber">{approval.title}</span>
           </div>
           <p className="vi-card-text" style={{ color: '#111827', fontWeight: 500 }}>
-            {approval.actionSummary}
+            {approval.summary}
           </p>
-          <p className="vi-card-text">{approval.impactNote}</p>
+          {approval.details?.map((detail) => (
+            <p className="vi-card-text" key={detail}>
+              {detail}
+            </p>
+          ))}
           <div className="vi-btn-row">
             <button
               type="button"
               className="vi-btn vi-btn-amber"
-              onClick={() => onRespondApproval(approval.requestId, 'approve')}
+              onClick={() => onRespondApproval(approval.approvalId, 'approve')}
               data-testid="approve-once-btn"
             >
               确认执行这一次
@@ -40,7 +52,7 @@ export const ApprovalAndTakeoverCards: React.FC<ApprovalAndTakeoverCardsProps> =
             <button
               type="button"
               className="vi-btn"
-              onClick={() => onRespondApproval(approval.requestId, 'takeover')}
+              onClick={() => onRespondApproval(approval.approvalId, 'takeover')}
               data-testid="takeover-instead-btn"
             >
               我来亲自操作
@@ -48,7 +60,7 @@ export const ApprovalAndTakeoverCards: React.FC<ApprovalAndTakeoverCardsProps> =
             <button
               type="button"
               className="vi-btn"
-              onClick={() => onRespondApproval(approval.requestId, 'reject')}
+              onClick={() => onRespondApproval(approval.approvalId, 'reject')}
               data-testid="reject-action-btn"
             >
               取消此步
@@ -59,7 +71,14 @@ export const ApprovalAndTakeoverCards: React.FC<ApprovalAndTakeoverCardsProps> =
 
       {takeover && (
         <div className="vi-card vi-card-info" data-testid="takeover-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: 6,
+            }}
+          >
             <h4 className="vi-card-title" style={{ margin: 0 }}>
               已暂停，等待你亲自完成
             </h4>

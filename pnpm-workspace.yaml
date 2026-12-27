@@ -1,0 +1,5 @@
+packages:
+  - "Packages/VoiceControlUI"
+  - "BrowserExtension"
+allowBuilds:
+  esbuild: true

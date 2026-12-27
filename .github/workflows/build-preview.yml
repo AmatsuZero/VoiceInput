@@ -14,6 +14,9 @@ on:
       - 'BrowserBridge/**'
       - 'Windows/**'
       - 'project.yml'
+      - 'scripts/harness/bundle-app-control.sh'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
       - '.github/workflows/build-preview.yml'
 
 permissions:
@@ -42,12 +45,12 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: BrowserExtension/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install, verify, and build all 3 browser extensions
         working-directory: BrowserExtension
         run: |
-          pnpm install --frozen-lockfile
+          pnpm -w install --frozen-lockfile
           pnpm typecheck
           pnpm test
           pnpm build:all
@@ -203,6 +206,27 @@ jobs:
             brew install xcodegen
           fi
 
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: BrowserBridge/go.mod
+          cache-dependency-path: BrowserBridge/go.sum
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install workspace dependencies
+        run: pnpm -w install --frozen-lockfile
+
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
 
@@ -232,6 +256,9 @@ jobs:
               exit 1
             fi
           done
+          test -x "$APP_PATH/Contents/Helpers/voiceinput-bridge"
+          test -s "$APP_PATH/Contents/Resources/VoiceControlUI/index.html"
+          codesign --force --sign - "$APP_PATH/Contents/Helpers/voiceinput-bridge"
           codesign --force --sign - "$APP_PATH/Contents/MacOS/voiceinput-mcp"
           codesign --force --deep --sign - "$APP_PATH"
           codesign --verify --deep --strict "$APP_PATH"
@@ -247,22 +274,9 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Setup pnpm for Safari Web Extension wrapper
-        uses: pnpm/action-setup@v4
-        with:
-          version: 12
-
-      - name: Setup Node.js for Safari Web Extension wrapper
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: BrowserExtension/pnpm-lock.yaml
-
       - name: Build unsigned Safari Web Extension macOS wrapper app
         working-directory: BrowserExtension
         run: |
-          pnpm install --frozen-lockfile
           pnpm build:safari
           bash scripts/build-safari.sh
           SAFARI_PROJ="safari-xcode/VoiceInputSafariExtension/VoiceInputSafariExtension.xcodeproj"

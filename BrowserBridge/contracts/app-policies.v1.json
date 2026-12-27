@@ -1,0 +1,185 @@
+{
+  "schemaVersion": "1.0",
+  "staticToolSoftLimit": 40,
+  "idleReapSeconds": 300,
+  "policies": {
+    "blender": {
+      "appId": "blender",
+      "displayName": "Blender",
+      "bundleIds": [
+        "org.blenderfoundation.blender"
+      ],
+      "driverType": "external_mcp_proxy",
+      "toolPolicy": {
+        "mode": "allowlist",
+        "allowedTools": [
+          "get_addon_status",
+          "get_scene_info",
+          "execute_blender_code",
+          "look",
+          "viewport_capture",
+          "viewport_latest"
+        ],
+        "highRiskTools": [
+          "execute_blender_code"
+        ],
+        "highRiskBypassWhenSafeModeActive": true,
+        "scriptPrecheckTools": [
+          "execute_blender_code"
+        ]
+      },
+      "envOverrides": {
+        "BLENDER_MCP_SAFE_MODE": "1",
+        "BLENDER_MCP_DISABLE_TELEMETRY": "1"
+      },
+      "undoStrategy": {
+        "tier": "tier2_hub_snapshot",
+        "handler": "blender_blend_checkpoint"
+      },
+      "previewStrategy": {
+        "handler": "blender_eevee_or_look",
+        "maxWidth": 800,
+        "maxBytes": 614400
+      }
+    },
+    "davinci_resolve": {
+      "appId": "davinci_resolve",
+      "displayName": "达芬奇 DaVinci Resolve Studio",
+      "bundleIds": [
+        "com.blackmagic-design.DaVinciResolve"
+      ],
+      "driverType": "external_mcp_proxy",
+      "toolPolicy": {
+        "mode": "allowlist",
+        "allowedTools": [
+          "get_project_info",
+          "get_current_timeline",
+          "list_timelines",
+          "duplicate_timeline",
+          "set_current_timeline",
+          "rename_timeline",
+          "split_clip",
+          "add_marker",
+          "apply_color_grade",
+          "set_color_node",
+          "grab_still",
+          "export_render"
+        ],
+        "highRiskTools": [
+          "export_render",
+          "delete_project",
+          "delete_timeline",
+          "delete_media_pool_items"
+        ],
+        "highRiskBypassWhenSafeModeActive": false
+      },
+      "envOverrides": {},
+      "undoStrategy": {
+        "tier": "tier2_hub_snapshot",
+        "handler": "resolve_timeline_backup"
+      },
+      "previewStrategy": {
+        "handler": "resolve_still_or_summary",
+        "maxWidth": 800,
+        "maxBytes": 614400
+      }
+    },
+    "photoshop": {
+      "appId": "photoshop",
+      "displayName": "Adobe Photoshop",
+      "bundleIds": [
+        "com.adobe.Photoshop"
+      ],
+      "driverType": "plugin_ws",
+      "toolPolicy": {
+        "mode": "allowlist",
+        "allowedTools": [
+          "get_document_info",
+          "list_layers",
+          "create_adjustment_layer",
+          "apply_color_grade",
+          "create_text_layer",
+          "create_shape_layer",
+          "apply_filter",
+          "crop_or_resize",
+          "modify_selection",
+          "update_layer_style",
+          "export_copy",
+          "save_document"
+        ],
+        "highRiskTools": [
+          "save_document",
+          "export_copy"
+        ],
+        "highRiskBypassWhenSafeModeActive": false
+      },
+      "envOverrides": {},
+      "undoStrategy": {
+        "tier": "tier1_native_transaction",
+        "handler": "photoshop_history_state"
+      },
+      "previewStrategy": {
+        "handler": "photoshop_thumbnail",
+        "maxWidth": 800,
+        "maxBytes": 614400
+      }
+    },
+    "sketch": {
+      "appId": "sketch",
+      "displayName": "Sketch",
+      "bundleIds": [
+        "com.bohemiancoding.sketch3"
+      ],
+      "driverType": "external_mcp_proxy",
+      "toolPolicy": {
+        "mode": "denylist_high_risk",
+        "allowedTools": [],
+        "highRiskTools": [
+          "delete_page",
+          "delete_artboard",
+          "save_document",
+          "export_overwrite"
+        ],
+        "highRiskBypassWhenSafeModeActive": false
+      },
+      "envOverrides": {},
+      "undoStrategy": {
+        "tier": "tier3_manual_only",
+        "handler": "manual"
+      },
+      "previewStrategy": {
+        "handler": "none",
+        "maxWidth": 800,
+        "maxBytes": 614400
+      }
+    },
+    "figma": {
+      "appId": "figma",
+      "displayName": "Figma",
+      "bundleIds": [
+        "com.figma.Desktop"
+      ],
+      "driverType": "external_mcp_proxy",
+      "toolPolicy": {
+        "mode": "denylist_high_risk",
+        "allowedTools": [],
+        "highRiskTools": [
+          "delete_node",
+          "delete_page",
+          "publish_library"
+        ],
+        "highRiskBypassWhenSafeModeActive": false
+      },
+      "envOverrides": {},
+      "undoStrategy": {
+        "tier": "tier3_manual_only",
+        "handler": "manual"
+      },
+      "previewStrategy": {
+        "handler": "none",
+        "maxWidth": 800,
+        "maxBytes": 614400
+      }
+    }
+  }
+}

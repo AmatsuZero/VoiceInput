@@ -53,8 +53,8 @@ func TestEnvelopeRoundTripAndSizeLimit(t *testing.T) {
 
 func TestChunkSplitAndReassembly(t *testing.T) {
 	bigObj := map[string]string{
-		"cmdId":  NewID("cmd"),
-		"image":  strings.Repeat("0123456789abcdef", 60*1024), // ~960 KB JSON > 800 KB
+		"cmdId": NewID("cmd"),
+		"image": strings.Repeat("0123456789abcdef", 60*1024), // ~960 KB JSON > 800 KB
 	}
 	full, err := json.Marshal(bigObj)
 	if err != nil {

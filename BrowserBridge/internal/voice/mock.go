@@ -25,10 +25,12 @@ func NewMockClient() *MockClient {
 	}
 }
 
-func (m *MockClient) Start(_ context.Context)                                            {}
-func (m *MockClient) Close() error                                                       { return nil }
-func (m *MockClient) Available() bool                                                    { return true }
-func (m *MockClient) SetStatusCallback(fn func(available bool, reason protocol.ErrorCode)) { m.onStatusChange = fn }
+func (m *MockClient) Start(_ context.Context) {}
+func (m *MockClient) Close() error            { return nil }
+func (m *MockClient) Available() bool         { return true }
+func (m *MockClient) SetStatusCallback(fn func(available bool, reason protocol.ErrorCode)) {
+	m.onStatusChange = fn
+}
 
 func (m *MockClient) StartDictation(ctx context.Context, req protocol.VoiceControlPayload, onEvent func(protocol.VoiceTranscriptPayload)) error {
 	if req.RequestID == "" {

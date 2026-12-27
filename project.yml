@@ -55,6 +55,10 @@ targets:
         buildPhase: resources
     info:
       path: App/Info.plist
+    postBuildScripts:
+      - name: Bundle app control helper and HUD
+        script: /bin/bash "$SRCROOT/scripts/harness/bundle-app-control.sh"
+        basedOnDependencyAnalysis: false
     dependencies:
       - package: VoiceInputCore
         product: VoiceInputCore

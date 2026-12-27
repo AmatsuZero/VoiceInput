@@ -27,14 +27,14 @@ type Orchestrator struct {
 	journal        *lifecycle.JournalStore
 	logger         *logging.RedactedLogger
 
-	mu                sync.Mutex
-	adapters          map[string]Adapter
-	cachedAvail       []protocol.AgentAvailability
-	sessionAgentIDs   map[string]string // voiceinput sessionId -> external agentSessionId/threadId
-	activeHandle      TurnHandle
-	activeTaskID      string
-	activeCancelled   bool
-	interruptedEntry  *lifecycle.TaskJournalEntry
+	mu               sync.Mutex
+	adapters         map[string]Adapter
+	cachedAvail      []protocol.AgentAvailability
+	sessionAgentIDs  map[string]string // voiceinput sessionId -> external agentSessionId/threadId
+	activeHandle     TurnHandle
+	activeTaskID     string
+	activeCancelled  bool
+	interruptedEntry *lifecycle.TaskJournalEntry
 }
 
 // OrchestratorOptions configures the Agent Bridge Orchestrator.
@@ -169,11 +169,11 @@ func (o *Orchestrator) StartTask(ctx context.Context, clientID string, req proto
 			msg = ce.Message
 		}
 		o.sendErrorEvent(clientID, req.TaskID, req.SessionID, req.WindowID, code, msg)
-			return
-		}
-
-		o.runTaskWithLease(lease, ad, req.Prompt, req.EffectiveURL(), req.EffectiveTitle(), resumeID)
+		return
 	}
+
+	o.runTaskWithLease(lease, ad, req.Prompt, req.EffectiveURL(), req.EffectiveTitle(), resumeID)
+}
 
 // ResumeInterruptedTask handles user clicking "继续任务" (`task.resume`) after inspecting the page (§4.3).
 func (o *Orchestrator) ResumeInterruptedTask(ctx context.Context, clientID string, req protocol.TaskResumePayload) {
@@ -461,4 +461,5 @@ func (o *Orchestrator) sendErrorEvent(clientID, taskID, sessionID string, window
 		_ = o.registry.SendTo(clientID, env)
 	}
 }
-	// Note: replaced below
+
+// Note: replaced below

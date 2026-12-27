@@ -22,19 +22,19 @@ const (
 
 // Paths holds all filesystem & IPC locations used by voiceinput-bridge.
 type Paths struct {
-	BridgeDir        string
-	WorkspacesDir    string
-	LogDir           string
-	ControlSocket    string
-	VoiceSocket      string
-	VoiceTokenFile   string
-	AppGroupDir      string
-	LockFile         string
-	RuntimeFile      string
-	LifecycleFile    string
-	TaskJournalFile  string
-	PairedClients    string
-	ExternalToken    string
+	BridgeDir       string
+	WorkspacesDir   string
+	LogDir          string
+	ControlSocket   string
+	VoiceSocket     string
+	VoiceTokenFile  string
+	AppGroupDir     string
+	LockFile        string
+	RuntimeFile     string
+	LifecycleFile   string
+	TaskJournalFile string
+	PairedClients   string
+	ExternalToken   string
 }
 
 // DefaultPaths returns OS-native default locations for macOS (darwin) and Windows.

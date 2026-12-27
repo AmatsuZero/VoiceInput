@@ -1,8 +1,8 @@
+import { BROWSER_PANEL_CSS as PANEL_CSS } from '@voiceinput/voice-control-ui';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { PANEL_CSS } from '../../shared/ui/styles';
-import { createRuntimePanelBridge, type ActiveTabDisplay } from '../../shared/ui/bridge';
 import type { PanelStateSnapshot } from '../../shared/background/session-store';
+import { type ActiveTabDisplay, createRuntimePanelBridge } from '../../shared/ui/bridge';
 
 const QUICK_SITES = [
   { label: '抖音', url: 'https://www.douyin.com' },
@@ -56,7 +56,9 @@ const SafariPopupApp: React.FC = () => {
               <span className="vi-title">VoiceInput Safari 助手</span>
               <span className="vi-conn">
                 <span className={`vi-dot ${snapshot?.connection.state ?? 'disconnected'}`} />
-                {snapshot?.connection.state === 'connected' ? '本地 Helper 已连接' : '等待连接本地 Helper'}
+                {snapshot?.connection.state === 'connected'
+                  ? '本地 Helper 已连接'
+                  : '等待连接本地 Helper'}
               </span>
             </div>
           </div>
@@ -66,9 +68,7 @@ const SafariPopupApp: React.FC = () => {
           {isWebPage ? (
             <div className="vi-card">
               <h4 className="vi-card-title">当前网页已就绪</h4>
-              <p className="vi-card-text">
-                {tab?.title || tab?.url}
-              </p>
+              <p className="vi-card-text">{tab?.title || tab?.url}</p>
               <button
                 type="button"
                 className="vi-btn vi-btn-primary"
@@ -77,13 +77,18 @@ const SafariPopupApp: React.FC = () => {
               >
                 展开右侧语音助手抽屉
               </button>
-              {statusMsg && <p className="vi-hint" style={{ marginTop: 6 }}>{statusMsg}</p>}
+              {statusMsg && (
+                <p className="vi-hint" style={{ marginTop: 6 }}>
+                  {statusMsg}
+                </p>
+              )}
             </div>
           ) : (
             <div className="vi-card vi-card-info">
               <h4 className="vi-card-title">当前为 Safari 起始页 / 空白页</h4>
               <p className="vi-card-text">
-                Safari 不允许在起始页注入右侧浮层。请选择或输入一个网页，打开后即可直接使用右侧语音助手抽屉：
+                Safari
+                不允许在起始页注入右侧浮层。请选择或输入一个网页，打开后即可直接使用右侧语音助手抽屉：
               </p>
               <div className="vi-chips" style={{ marginBottom: 8 }}>
                 {QUICK_SITES.map((s) => (

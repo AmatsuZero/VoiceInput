@@ -763,6 +763,10 @@ func (s *Core) requireLease(sc sessionContext) (*TaskLease, error) {
 	if sc.isExternal && lease.Origin == "external_mcp" && lease.OwnerConnID != sc.ownerConnID {
 		return nil, protocol.NewCodedError(protocol.ErrTaskBusy, "another external client owns the active browser session")
 	}
+	if lease.TargetAppID != "" && lease.TargetAppID != "browser" {
+		return nil, protocol.NewCodedError(protocol.ErrAppOutOfScope,
+			fmt.Sprintf("active session is locked to app %q; cannot call browser_* tools", lease.TargetAppID))
+	}
 	lease.Touch()
 	return lease, nil
 }

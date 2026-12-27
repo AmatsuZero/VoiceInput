@@ -74,12 +74,12 @@ type Entry struct {
 
 // Options configures the RedactedLogger.
 type Options struct {
-	Dir           string
-	MaxFileBytes  int64
-	RetainDays    int
-	RingCapacity  int
-	DebugPayload  bool
-	Now           func() time.Time
+	Dir          string
+	MaxFileBytes int64
+	RetainDays   int
+	RingCapacity int
+	DebugPayload bool
+	Now          func() time.Time
 }
 
 // RedactedLogger writes strictly redacted rolling JSONL logs and degrades to an
@@ -92,16 +92,16 @@ type RedactedLogger struct {
 	debugPayload bool
 	now          func() time.Time
 
-	curDate     string
-	curSeq      int
-	curFile     *os.File
-	curBytes    int64
-	degraded    bool
-	ring        []Entry
-	ringCap     int
-	ringNext    int
-	ringFull    bool
-	lastClean   string
+	curDate   string
+	curSeq    int
+	curFile   *os.File
+	curBytes  int64
+	degraded  bool
+	ring      []Entry
+	ringCap   int
+	ringNext  int
+	ringFull  bool
+	lastClean string
 }
 
 // NewRedactedLogger creates a rolling JSONL logger. If dir is empty or unwritable,

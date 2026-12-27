@@ -810,10 +810,31 @@ describe('VoiceInput Real P2P: BrowserExtension (main) <-> voiceinput-bridge (Go
       };
       const toolNames = toolsResp.result.tools.map((t) => t.name);
       metrics.externalMcpToolCount = toolNames.length;
-      expect(toolNames.length).toBe(17);
-      expect(toolNames).toContain('browser_session_start');
-      expect(toolNames).toContain('browser_snapshot');
-      expect(toolNames.every((n) => n.startsWith('browser_'))).toBe(true);
+      expect(toolNames.sort()).toEqual([
+        'app_call_tool',
+        'app_get_context',
+        'app_list',
+        'app_rollback',
+        'app_session_end',
+        'app_session_start',
+        'browser_click',
+        'browser_extract_text',
+        'browser_go_back',
+        'browser_hover',
+        'browser_navigate',
+        'browser_press_key',
+        'browser_request_takeover',
+        'browser_screenshot',
+        'browser_scroll',
+        'browser_select_option',
+        'browser_session_end',
+        'browser_session_start',
+        'browser_snapshot',
+        'browser_status',
+        'browser_tabs',
+        'browser_type',
+        'browser_wait_for',
+      ]);
 
       // Sub-case A: External client (Doubao) requests session -> user REJECTS in BrowserExtension!
       const rejectPromise = rpc(3, 'tools/call', {

@@ -25,9 +25,9 @@ const (
 	BreakerClosed = "closed"
 	BreakerOpen   = "open"
 
-	CrashWindowSeconds   = 60
-	CrashLoopThreshold   = 3
-	CrashLoopReasonCode  = "crash_loop_3_in_60s"
+	CrashWindowSeconds  = 60
+	CrashLoopThreshold  = 3
+	CrashLoopReasonCode = "crash_loop_3_in_60s"
 )
 
 // CircuitBreaker tracks repeated-crash throttling state.
