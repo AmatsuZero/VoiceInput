@@ -20,7 +20,7 @@
 - [x] **0.1.1** 新增 `BrowserBridge/contracts/app-catalog.v1.json` 与 `app-policies.v1.json`，并通过 `contracts/embed.go` 内嵌至零依赖二进制。
 - [x] **0.1.2** 新增 `BrowserBridge/internal/appdriver/driver.go`（定义 `AppDriver`、`AppCapabilities`、`AppContext`、`PreviewFrame`、`UndoTier`）与 `registry.go`（启用状态管理和 5 分钟空闲回收骨架，外部驱动的懒加载与运行接入在 Phase 1）。
 - [x] **0.1.3** 新增 `BrowserBridge/internal/appdriver/browser_adapter.go`，以薄包装适配既有 `internal/driver.BrowserDriver`（零修改 `webextension_driver.go`）。
-- [x] **0.1.4** 新增 `BrowserBridge/internal/policy/engine.go` 与 `script_precheck.go`（Per-App 白名单过滤、40 个静态工具的软上限配置、`envOverrides` 强制覆盖、独立破坏性脚本预检规则与单测 `policy_test.go`）。
+- [x] **0.1.4** 新增 `BrowserBridge/internal/policy/engine.go` 与 `script_precheck.go`（Per-App 白名单过滤、40 个静态工具软上限裁剪、`envOverrides` 强制覆盖、独立破坏性脚本预检规则与单测 `policy_test.go`）。
 - [x] **0.1.5** 扩展 `BrowserBridge/internal/protocol/errors.go`、`messages.go` 与 `internal/mcpserver/lease.go`（为 `TaskLease` 增加 `TargetAppID`、`DocumentHint`、`Checkpoint`、`StoppingHostOp` 与 checkpoint 中的任务后状态标识，浏览器会话默认 `TargetAppID = "browser"`）。
 - [x] **0.1.6** 扩展 `BrowserBridge/internal/mcpserver/server.go` 与 `tools.go`：
   - 服务名更新为 `"voiceinput-control"`；
@@ -39,7 +39,7 @@ make -C BrowserBridge build-darwin build-windows
 ### Task Group 0.2 — 抽离共享前端 `Packages/VoiceControlUI/` 并回接 `BrowserExtension`（`extension`、`harness`）
 - [x] **0.2.1** 在仓库根目录新增 `pnpm-workspace.yaml`（纳管 `Packages/VoiceControlUI` 与 `BrowserExtension`）。
 - [x] **0.2.2** 创建 `Packages/VoiceControlUI/`（`@voiceinput/voice-control-ui`），共享面板框架、样式、轨迹渲染和录音输入组件。三端扩展使用 `PanelApp` 消费统一任务状态，宿主继续提供设置、配对与人工接管；HUD 提供 `hostSettingsSlot`。
-- [x] **0.2.3** 新增 `Packages/VoiceControlUI/src/components/PreviewCompareCard.tsx`（Before/After 对比 + 一键撤销）、`CheckpointFallbackCard.tsx`（超预算/建快照失败二选一）与 `ManualEditGuardDialog.tsx`（检测到人工后续编辑二次确认），并新增离线 HUD 入口 `src/hud-entry.tsx`（构建输出至 `Packages/VoiceControlUI/dist/hud/`，强制离线 CSP）。
+- [x] **0.2.3** 新增 `Packages/VoiceControlUI/src/components/PreviewCompareCard.tsx`（Before/After 对比 + 一键撤销）、`CheckpointFallbackCard.tsx`（超预算/建快照失败二选一）与 `ManualEditGuardDialog.tsx`（检测到人工后续编辑二次确认），并新增离线 HUD 入口 `src/hud-entry.tsx`（构建输出至 `Packages/VoiceControlUI/dist/hud/`，强制离线 CSP，使用 WKWebView 文件加载冒烟验证）。
 - [x] **0.2.4** 保留 `BrowserExtension/src/shared/ui/bridge.ts` 的 `PanelClientBridge`，由 `control-bridge-adapter.ts` 映射到 `ControlPanelBridge`，更新 `BrowserExtension/package.json` 引用 `"@voiceinput/voice-control-ui": "workspace:*"`。
 - [x] **0.2.5** 更新 `Makefile` 与 `scripts/harness/mr-preflight.mjs`，将 `Packages/VoiceControlUI/` 纳入统一 lint、typecheck、单测与隐私日志扫描。
 

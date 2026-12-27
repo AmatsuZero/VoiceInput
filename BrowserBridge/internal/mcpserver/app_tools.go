@@ -288,6 +288,9 @@ func (s *Core) registerAppTools(srv *mcp.Server, sc sessionContext) {
 		Name:        "app_session_end",
 		Description: "Finish the active desktop app session, capture After preview frame, record post-task state for manual-edit protection, and release the global lock while keeping One-Click Rollback available in the HUD.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in appSessionEndInput) (*mcp.CallToolResult, any, error) {
+		if strings.TrimSpace(in.SessionID) == "" {
+			return codedToolError(protocol.ErrInvalidMessage, "session_id is required"), nil, nil
+		}
 		lease, drv, err := s.requireAppLease(sc, in.SessionID, "")
 		if err != nil {
 			return errResult(err), nil, nil
@@ -506,7 +509,10 @@ func (s *Core) requireAppLease(sc sessionContext, sessionID string, appID string
 	if sc.fixedTaskID != "" && lease.TaskID != sc.fixedTaskID {
 		return nil, nil, protocol.NewCodedError(protocol.ErrUnsolicitedTaskRejected, "taskId does not match active lease")
 	}
-	if sc.isExternal && lease.Origin == "external_mcp" && lease.OwnerConnID != sc.ownerConnID {
+	if lease.TargetAppID == "" || lease.TargetAppID == "browser" {
+		return nil, nil, protocol.NewCodedError(protocol.ErrAppOutOfScope, "active session is a browser session")
+	}
+	if sc.isExternal && (lease.Origin != "external_mcp" || lease.OwnerConnID != sc.ownerConnID) {
 		return nil, nil, protocol.NewCodedError(protocol.ErrTaskBusy, "another external client owns the active session")
 	}
 	if sessionID != "" && lease.SessionID != sessionID {

@@ -438,11 +438,12 @@ func (m *LeaseManager) HandleExternalReject(p protocol.TaskExternalRejectPayload
 	}
 }
 
-// EndExternalSession explicitly releases the external MCP lease (Lease Release Guarantee #1).
+// EndExternalSession explicitly releases an external browser MCP lease.
 func (m *LeaseManager) EndExternalSession(ownerConnID, summary string) (bool, error) {
 	m.mu.Lock()
 	cur := m.active
-	if cur == nil || cur.Origin != "external_mcp" || (ownerConnID != "" && cur.OwnerConnID != ownerConnID) {
+	if cur == nil || cur.Origin != "external_mcp" || cur.TargetAppID != "browser" ||
+		ownerConnID == "" || cur.OwnerConnID != ownerConnID {
 		m.mu.Unlock()
 		return false, nil
 	}
@@ -656,15 +657,8 @@ func (m *LeaseManager) StartAppSession(
 func (m *LeaseManager) EndAppSession(ownerConnID, sessionID, summary string) (*TaskLease, bool) {
 	m.mu.Lock()
 	cur := m.active
-	if cur == nil {
-		m.mu.Unlock()
-		return nil, false
-	}
-	if sessionID != "" && cur.SessionID != sessionID {
-		m.mu.Unlock()
-		return nil, false
-	}
-	if ownerConnID != "" && cur.OwnerConnID != "" && cur.OwnerConnID != ownerConnID {
+	if cur == nil || cur.TargetAppID == "" || cur.TargetAppID == "browser" ||
+		sessionID == "" || cur.SessionID != sessionID || cur.OwnerConnID != ownerConnID {
 		m.mu.Unlock()
 		return nil, false
 	}
@@ -678,5 +672,3 @@ func (m *LeaseManager) EndAppSession(ownerConnID, sessionID, summary string) (*T
 	}
 	return cur, true
 }
-
-// EndExternalSession explicitly releases the external MCP lease (Lease Release Guarantee #1).

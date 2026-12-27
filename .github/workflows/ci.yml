@@ -327,10 +327,14 @@ jobs:
             -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath DerivedData \
             -clonedSourcePackagesDirPath DerivedData/SourcePackages \
+            CONFIGURATION_BUILD_DIR="$GITHUB_WORKSPACE/build/ci-products" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             build
+
+      - name: Verify packaged HUD loads offline in WKWebView
+        run: swift -swift-version 6 Tests/VoiceControlUI/OfflineHUDSmoke.swift build/ci-products/VoiceInput.app/Contents/Resources/VoiceControlUI/index.html
 
   safari-xcode:
     name: macOS Safari Web Extension (Xcode Converter + Unsigned Build)

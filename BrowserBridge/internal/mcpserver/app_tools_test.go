@@ -322,3 +322,44 @@ func TestAppToolsFullLifecycleScopeLockPolicyAndManualEditGuard(t *testing.T) {
 		t.Fatalf("expected HUD wake/preview events")
 	}
 }
+
+func TestSessionEndPreservesIndependentHostLeaseOwnership(t *testing.T) {
+	ctx := context.Background()
+	clients := gateway.NewClientRegistry()
+	webDriver := driver.NewWebExtensionDriver(clients)
+	manager := NewLeaseManager(LeaseManagerOptions{Registry: clients, Driver: webDriver})
+	core := NewCore(CoreOptions{Leases: manager, AppReg: appdriver.NewRegistry(time.Minute)})
+
+	browser, err := manager.AcquireSidePanelLease(ctx, protocol.TaskStartPayload{
+		TaskID: "fixture-browser", SessionID: "fixture-browser-session",
+	}, gateway.ClientInfo{ClientInstanceID: "fixture-panel", BrowserType: "chrome"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { manager.ReleaseTask(browser.TaskID) })
+	if _, _, err := core.requireAppLease(sessionContext{isExternal: true, ownerConnID: "desktop"}, browser.SessionID, ""); err == nil {
+		t.Fatal("app tools must decline a browser lease")
+	}
+	if _, ended := manager.EndAppSession("", browser.SessionID, ""); ended || manager.Active() != browser {
+		t.Fatal("desktop session release changed a browser lease")
+	}
+	manager.ReleaseTask(browser.TaskID)
+
+	desktop, err := manager.StartAppSession("external_mcp", "desktop", "fixture", "blender", "fixture", appdriver.UndoTierManualOnly, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { manager.ReleaseTask(desktop.TaskID) })
+	if ended, err := manager.EndExternalSession("desktop", ""); err != nil || ended || manager.Active() != desktop {
+		t.Fatal("browser session release changed a desktop lease")
+	}
+	if _, ended := manager.EndAppSession("desktop", "", ""); ended {
+		t.Fatal("app session release should require a session id")
+	}
+	if _, ended := manager.EndAppSession("other", desktop.SessionID, ""); ended {
+		t.Fatal("app session release should require its original owner")
+	}
+	if _, ended := manager.EndAppSession("desktop", desktop.SessionID, ""); !ended || manager.Active() != nil {
+		t.Fatal("the desktop lease owner could not end its own session")
+	}
+}
