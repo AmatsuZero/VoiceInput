@@ -1,25 +1,28 @@
-# VoiceInput GitHub Actions 流水线编排设计
+# VoiceInput GitHub Actions 流水线编排设计（V2 · 全端闭环版）
 
 - **日期**：2026-12-27
 - **仓库**：`AmatsuZero/VoiceInput`（公开仓库，严格控制 `macos-26` Runner 额度）
-- **目标范围**：macOS Swift 主程序与核心服务（`VoiceInputCore` / `VoiceInput` / `voiceinput-mcp` / `VoiceInputPerformanceTests`）、Go 本地伴生服务与 MCP（`BrowserBridge`）、三端浏览器插件（Chrome/Edge、Safari、Firefox MV3）以及双端真实 P2P 端到端测试。
+- **主干基线**：对齐 `main`（含 `56e33ef` Chrome + Safari + Firefox 三浏览器支持与 10 组真实 P2P 联调套件）
+- **目标范围**：macOS Swift 主程序与核心服务（`VoiceInputCore` / `VoiceInput` / `voiceinput-mcp` / `VoiceInputPerformanceTests`）、Go 本地伴生服务与 MCP（`BrowserBridge` Linux/macOS/Windows 原生运行态）、三端浏览器插件（Chrome/Edge、Safari、Firefox MV3）、跨端 Native Messaging 契约校验，以及真 Chromium 插件 ↔ 真 `voiceinput-bridge` 端到端闭环。
 
 ---
 
 ## 1. 意图与核心约束
 
 ### 为什么需要这套流水线
-本地设备算力与多平台测试环境有限，需要借助 GitHub Actions 自动验证全仓库三个技术栈（Swift 6 / Go 1.26 / TypeScript + React 19）的构建、测试与跨端联调，同时最大限度节省 `macos-26` Runner 分钟数。
+本地设备算力与多操作系统测试环境有限，需要借助 GitHub Actions 自动验证全仓库三个技术栈（Swift 6 / Go 1.26 / TypeScript + React 19）在 **Linux、Windows、macOS** 三大宿主上的构建、原生运行态测试与跨端联调，同时最大限度节省 `macos-26` Runner 分钟数。
 
 ### 目标（Goals）
-1. **高频变更零 macOS 消耗**：改动 Go `BrowserBridge`、三端插件源码或文档时，全部验证在 `ubuntu-latest` 上并发完成，耗时控制在 1–2 分钟内。
-2. **跨栈真实 P2P 端到端闭环上云**：将 `BrowserBridge/tests/p2p/p2p.test.ts` 的 7 组真实回环套接字 P2P 用例下沉到 `ubuntu-latest`，每次 PR/push 自动回归。
-3. **macOS 精确按路径触发**：仅在 Swift 代码或 Safari 专属文件发生变更（或手动触发）时才启动 `macos-26` Runner，并且无条件覆盖本地签名参数，避免无证书导致的构建失败。
-4. **深度验证与日常门禁解耦**：真实浏览器加载三端产物校验、耗时的 Release 性能基准（`VoiceInputPerformanceTests`）以及制品归档放到独立按需/定时工作流，不拖慢日常 PR。
+1. **高频变更零 macOS 消耗**：改动 Go `BrowserBridge`、三端插件源码或文档时，全部核心验证在 `ubuntu-latest`（及改动 `BrowserBridge/**` 时的 `windows-latest`）并发完成。
+2. **10 组多浏览器真实 P2P 端到端闭环上云**：将 `BrowserBridge/tests/p2p/p2p.test.ts` 全部 **10 组用例**（覆盖 Chrome WS、Safari `NativeMessagingTransport` 4 字节小端帧 + App Group `.appex` 预认证、Firefox `moz-extension://` 配对与重连、三浏览器并发在线定向路由与 `TASK_BUSY` 全机单例互斥）下沉至 `ubuntu-latest`，每次 PR/push 自动回归。
+3. **补齐真实 Windows 原生运行态验证**：新增 `go-bridge-windows`（`windows-latest`），让 Named Pipe（`\\.\pipe\voiceinput-bridge-v1`）、`lock_windows.go` 单例锁、Job Object 进程树强杀与 Windows Native Messaging 清单在真 Windows 宿主上实跑 `-race` 测试，并预留 `feat/windows-mvp` 路径过滤扩展位。
+4. **补齐真浏览器 MV3 运行态 ↔ 真 `voiceinput-bridge` 最后一段盲区**：在 `deep-verify.yml`（全跑在免费 `ubuntu-latest`）中用真实 Playwright Chromium 加载 `dist/chrome-mv3`，直连真实 `voiceinput-bridge daemon` 完成免责声明同意、6 位配对、`mcp-stdio` 外部授权、`browser_snapshot` + `browser_click` + `browser_screenshot` + `browser_session_end` 全闭环。
+5. **跨端契约静态防漂移**：校验 `BrowserBridge/platform/{macos,windows}/*.json` 全部 4 份 Chrome/Firefox Native Messaging 清单与三端 MV3 `manifest.json` 的名称、扩展 ID（`gecko.id` ↔ `allowed_extensions`）及入口文件一致性，并纳入制品归档与 `SHA256SUMS.txt`。
+6. **macOS 精确按路径触发 + 零额外开机成本复用**：`ci.yml` 仅在 Swift 或 Safari 相关文件变更时启动 `macos-26`；`deep-verify.yml` 已启动的 `macos-deep` 顺路跑完 `BrowserBridge` 原生 macOS `-race` 与 `darwin-arm64` 10 组 P2P，覆盖 `*_darwin.go` 而零新增开机开销。
 
 ### 非目标与反目标（Non-Goals / Anti-Goals）
-- **不做正式发布签名与公证（Notarization / AMO Signing / Chrome Web Store 自动上架）**：v1 流水线聚焦持续验证与未签名制品归档，不在公开仓库引入 Apple 开发者私钥。
-- **反目标**：任何只改文档、Go 代码或 Chrome/Firefox 代码的提交触发 `macos-26`；同一分支快速连续 push 导致多个旧 macOS 任务并发排队烧额度。
+- **不做正式发布签名与公证（Notarization / AMO Signing / Chrome Web Store 自动上架）**：v1 流水线聚焦持续验证与未签名制品归档，公开仓库零私钥。
+- **反目标**：改文档/Go/Chrome/Firefox 时误触发 `macos-26`；同分支连续 push 导致多个旧任务排队烧配额；引入不稳定的浏览器驱动 hack 导致 CI 偶发红灯。
 
 ---
 
@@ -27,11 +30,9 @@
 
 | 方案 | 编排方式 | 权衡 | 结论 |
 | --- | --- | --- | --- |
-| **方案一：双工作流分层门禁（`ci.yml` + `deep-verify.yml`）** | 高频 `ci.yml` 全部 Linux 必跑（含 Linux 化后的 7 组 P2P）+ `macos-26` 严格路径过滤；深度 `deep-verify.yml` 按需/定时跑真浏览器加载烟雾、性能基准与制品打包 | 日常改 Go/插件 0 macOS 消耗；改 Swift 时 PR 即刻有云端编译兜底；深度验收不拖慢 PR。仅需维护 1 个轻量浏览器烟雾脚本 | **已选定** |
-| **方案二：极简单文件 `ci.yml`** | 仅保留高频 5 Job，不做真浏览器拉起，性能测试靠手动开关 | 维护最轻，但缺少真实浏览器内核加载 MV3 产物与 AMO 规范校验 | 备选 |
-| **方案三：PR 阶段零 macOS** | PR 全部跑 `ubuntu-latest`，所有 `macos-26` 延后至合并 `main` / Tag / 手动 | macOS 额度最省，但改 Swift 代码在 PR 合并前缺少云端编译反馈 | 放弃 |
-
-*(每次 PR 无条件跑全量 macOS 的重型方案因直接违背严格省额度约束已提前排除。)*
+| **方案一：双工作流分层门禁（`ci.yml` + `deep-verify.yml`）** | 高频 `ci.yml` 跑 Linux 全量 + 路径过滤的 `windows-latest` / `macos-26`；深度 `deep-verify.yml` 按需/每周/Tag 跑真 Chromium↔真 Bridge 闭环、Windows 原生验证、制品归档与 `macos-deep` 全量 | 日常改插件/文档 0 macOS 消耗；改 Go 自动补跑真实 Windows；改 Swift/Safari PR 即刻兜底；深度验活零拖慢 PR | **已选定** |
+| **方案二：极简单文件 `ci.yml`** | 不拆分深度验证，不做真浏览器联调 | 维护最轻，但缺失真浏览器 MV3 ↔ 真 Bridge 闭环与制品打包 | 备选 |
+| **方案三：PR 阶段零 macOS** | PR 全跑 Linux，macOS 延后至合并后 | macOS 最省，但改 Swift 在 PR 阶段缺少云端编译保护 | 放弃 |
 
 ---
 
@@ -41,85 +42,49 @@
 
 ```text
 Push / PR ──▶ .github/workflows/ci.yml (concurrency: cancel-in-progress)
-                 ├── changes (ubuntu-latest, dorny/paths-filter)
-                 ├── go-bridge (ubuntu-latest) ── Go race 测试 + 4 平台零 CGO 编译
-                 ├── browser-extension (ubuntu-latest) ── tsc + 35 Vitest + 3 端 MV3 打包
-                 ├── p2p-e2e (ubuntu-latest, needs: go-bridge) ── 7 组真实 Go↔插件 P2P 闭环
-                 ├── macos-swift (macos-26, 仅 Swift 路径改动) ── swift test + 无签名 xcodebuild
-                 └── safari-xcode (macos-26, 仅 Safari 路径改动) ── build-safari.sh + 无签名 xcodebuild
+                 ├── changes (ubuntu-latest, dorny/paths-filter; 预留 windows_app 扩展位)
+                 ├── go-bridge (ubuntu-latest)              ── Go vet + -race + 4 平台零 CGO 编译
+                 ├── go-bridge-windows (windows-latest, 仅 BrowserBridge/**) ── 真 Windows Named Pipe / Job Object / -race + Windows 构建与清单校验
+                 ├── browser-extension (ubuntu-latest)      ── Biome(advisory) + tsc + 35 Vitest + 3 端 MV3 打包 + verify-contracts.mjs
+                 ├── p2p-e2e (ubuntu-latest, needs: go-bridge) ── 10 组真实多浏览器 Go↔插件 P2P 闭环
+                 ├── harness-check (ubuntu-latest, 仅 harness 改动) ── 29 项团队脚手架自检
+                 ├── macos-swift (macos-26, 仅 Swift 改动)  ── swift test + xcodegen + 无签名 xcodebuild
+                 └── safari-xcode (macos-26, 仅 Safari/构建脚本或 push main 共享源码改动) ── build-safari.sh + 无签名 xcodebuild
 
-Manual / Weekly / Tag ──▶ .github/workflows/deep-verify.yml (concurrency: cancel-in-progress)
-                 ├── browser-real-smoke (ubuntu-latest) ── 真 Chromium 加载 chrome-mv3 + Mozilla addons-linter 校验 firefox-mv3
-                 ├── release-artifacts-linux (ubuntu-latest) ── 打包上传 3 端扩展 zip + 多平台 voiceinput-bridge
-                 └── macos-deep (macos-26, 可勾选跳过) ── VoiceInputPerformanceTests (Release) + Safari Xcode 打包验证
+Manual / Weekly / v* Tag ──▶ .github/workflows/deep-verify.yml (concurrency: cancel-in-progress)
+                 ├── browser-real-smoke (ubuntu-latest)     ── 真 Chromium(chrome-mv3) ↔ 真 voiceinput-bridge(daemon + mcp-stdio) 全链路 + verify-contracts.mjs + Mozilla addons-linter
+                 ├── go-bridge-windows (windows-latest)     ── 真 Windows 原生 Go -race 全量回归
+                 ├── artifacts-bundle (ubuntu-latest)       ── 3 端扩展 zip + 4 平台二进制 + 4 份 Native Messaging 清单 + SHA256SUMS.txt
+                 └── macos-deep (macos-26, 可勾选开关)      ── macOS 原生 Go -race + darwin-arm64 10 组 P2P + Release VoiceInputPerformanceTests + Safari Xcode Release 构建
 ```
 
-### 3.2 工作流 1：`.github/workflows/ci.yml`（日常门禁）
+### 3.2 关键路径过滤规则（`changes` Job）
+- `bridge`：`BrowserBridge/**`
+- `swift`：`App/**`、`MCPBridge/**`、`Packages/**`、`Resources/**`、`Tests/**`、`project.yml`
+- `safari`：`BrowserExtension/src/targets/safari/**`、`BrowserExtension/scripts/build-safari.sh`、`BrowserExtension/scripts/build-extension.mjs`
+- `ext_shared`：`BrowserExtension/src/shared/**`（仅在 `push` 到 `main` 时联动触发 `safari-xcode`，PR 阶段不误烧 macOS，且由 `deep-verify.yml` 兜底）
+- `harness`：`scripts/harness/**`、`Makefile`
+- `windows_app`（预留位，待 `feat/windows-mvp` 合入后接入实际目录匹配）
 
-- **触发条件**：
-  - `push` 到 `main`
-  - `pull_request` 到 `main`
-  - `workflow_dispatch`（支持手动勾选 `force_macos: boolean` 强制全量跑 macOS）
-- **防堆积机制**：
-  - `concurrency: { group: ci-${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: true }`
-  - 每个 Job 设置合理 `timeout-minutes`（Linux 10 min，macOS 20 min），防止异常挂死消耗配额。
-- **权限最小化**：`permissions: { contents: read }`。
-- **Job 明细**：
-  1. **`changes`（`ubuntu-latest`）**：使用 `dorny/paths-filter@v3` 输出 `swift` 与 `safari` 两个布尔标记：
-     - `swift`：`App/**`、`MCPBridge/**`、`Packages/**`、`Resources/**`、`Tests/**`、`project.yml`、`VoiceInput.xcodeproj/**`、`.github/workflows/ci.yml`
-     - `safari`：`BrowserExtension/src/targets/safari/**`、`BrowserExtension/scripts/build-safari.sh`
-  2. **`go-bridge`（`ubuntu-latest`）**：
-     - `actions/setup-go@v5` 读取 `BrowserBridge/go.mod`（自动对齐 Go 1.26.x + 开启缓存）。
-     - 运行 `go test -race -count=1 ./...`（覆盖全部 12 个测试包 + 4 套集成测试）。
-     - 运行 `make build-darwin build-windows` 并额外交叉编译 `linux/amd64` 二进制（`dist/voiceinput-bridge-linux-amd64`），以短期 Artifact（`retention-days: 1`）供 `p2p-e2e` 直接复用。
-  3. **`browser-extension`（`ubuntu-latest`）**：
-     - `pnpm/action-setup@v4` + `actions/setup-node@v4`（Node 24 + `cache: pnpm`，锁定 `BrowserExtension/pnpm-lock.yaml`）。
-     - `pnpm install --frozen-lockfile` → `pnpm typecheck` → `pnpm test`（全部 35 项测试）→ `pnpm build:all`（同时构建 `dist/chrome-mv3`、`dist/safari-mv3`、`dist/firefox-mv3`）。
-     - 快速校验三端产物关键文件存在且 `manifest.json` 合法 JSON。
-  4. **`p2p-e2e`（`ubuntu-latest`，`needs: [go-bridge]`）**：
-     - 下载 `go-bridge` 产出的 `voiceinput-bridge-linux-amd64` 并 `chmod +x`。
-     - 安装 `BrowserExtension` 依赖（命中 pnpm 缓存），设置 `VOICEINPUT_BRIDGE_BIN` 指向该 Linux 二进制，通过 `pnpm --dir BrowserExtension exec vitest run ../BrowserBridge/tests/p2p/p2p.test.ts` 跑完全部 7 组真实跨栈 P2P 端到端测试。
-  5. **`macos-swift`（`macos-26`，条件：`needs.changes.outputs.swift == 'true' || inputs.force_macos == true`）**：
-     - 先跑 `swift test --package-path Packages/VoiceInputCore`（覆盖 7 个核心测试文件，含 `MCPContractTests`、`AudioPipelineAndVADTests` 等）。
-     - 再跑无签名主应用与 CLI 构建：
-       `xcodebuild -project VoiceInput.xcodeproj -scheme VoiceInput -configuration Debug -destination 'platform=macOS,arch=arm64' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build`
-  6. **`safari-xcode`（`macos-26`，条件：`needs.changes.outputs.safari == 'true' || inputs.force_macos == true`）**：
-     - 构建 `dist/safari-mv3` → 执行 `./scripts/build-safari.sh` → 对生成的 `safari-xcode/VoiceInputSafariExtension/VoiceInputSafariExtension.xcodeproj` 执行无签名 `xcodebuild build`。
+### 3.3 真 Chromium ↔ 真 `voiceinput-bridge` 烟雾闭环（`BrowserExtension/scripts/smoke-browser-ext.mjs`）
+- **基础模式**（未传 `VOICEINPUT_BRIDGE_BIN`）：启动本地 HTTP 测试页，验证 MV3 Service Worker 拉起、`sidepanel.html` React 渲染与 `content.js` 注入零报错。
+- **全链路 Bridge 联调模式**（传入 `VOICEINPUT_BRIDGE_BIN` 时启用，在 `deep-verify.yml` 默认开启）：
+  1. 启动真实 `voiceinput-bridge daemon --mock-voice --bridge-dir <tmp> --control-sock <sock> --ws-port <port>`（自动探测 `19210–19212` 空闲端口，使未修改的 `dist/chrome-mv3` 零配置自动连入）。
+  2. 在真实 `chrome-extension://<id>/sidepanel.html` 中勾选并确认首次风险免责声明（`disclaimer-checkbox` → `disclaimer-accept-btn`）。
+  3. 通过 UDS Control RPC `bridge.get_pairing_code` 获取真实 6 位配对码，核对面板 `[data-testid="pairing-card"]` 渲染一致并点击 `pair-confirm-btn`，轮询 `bridge.health` 断言 `browsers` 数组中出现真实 `chrome / websocket` 在线记录。
+  4. 保持本地 HTTP 测试页处于当前活动标签页，启动真实 `voiceinput-bridge mcp-stdio` 发送 `initialize` → `browser_session_start`，在 `sidepanel.html` 触发接受授权按钮（不抢占活动标签焦点），依次执行真实 `browser_snapshot` → `browser_click`（断言真实 DOM 点击计数 `#click-count` 变为 `1`）→ `browser_screenshot`（断言返回有效 `image/jpeg` 数据）→ `browser_session_end`。
 
-### 3.3 工作流 2：`.github/workflows/deep-verify.yml`（深度端到端与制品归档）
-
-- **触发条件**：
-  - `workflow_dispatch`（提供 `run_macos_deep: boolean`，默认 `true`）
-  - `schedule`：每周日 UTC 02:00 定时巡检（低频，几乎不占月度额度）
-  - `push` 标签 `v*`（发版前全量体检并产出可下载制品）
-- **Job 明细**：
-  1. **`browser-real-smoke`（`ubuntu-latest`）**：
-     - 构建三端扩展产物。
-     - **Chrome / Edge MV3 真浏览器烟雾**：执行 `BrowserExtension/scripts/smoke-browser-ext.mjs`，用 Playwright Chromium（`--headless=new --disable-extensions-except=dist/chrome-mv3 --load-extension=dist/chrome-mv3`）验证：
-       1. MV3 Service Worker 正常拉起且无未捕获异常；
-       2. 打开 `chrome-extension://<id>/sidepanel.html` 确认真实 React `PanelApp` 成功渲染（首次免责声明弹窗 / 标题栏可见）；
-       3. 访问本地 HTTP 测试页确认 `content.js` 正常注入无报错。
-     - **Firefox MV3 AMO 合规校验**：通过 `addons-linter`（Mozilla 官方校验引擎）对 `dist/firefox-mv3` 执行静态与 Manifest V3 合规检查，确保无错误项。
-  2. **`artifacts-bundle`（`ubuntu-latest`）**：
-     - 产出并上传可下载的扩展 zip（`chrome-edge-mv3.zip`、`firefox-mv3.zip`、`safari-mv3.zip`）与多平台 `voiceinput-bridge` 二进制（`retention-days: 14`）。
-  3. **`macos-deep`（`macos-26`，受 `run_macos_deep` 开关控制）**：
-     - 执行 `xcodebuild test` 运行 `VoiceInputPerformanceTests`（Release 配置、无签名覆写）并上传测试日志/报告；
-     - 完整跑一遍 `build-safari.sh` + Safari Xcode Release 无签名构建。
+### 3.4 跨端契约静态校验（`BrowserExtension/scripts/verify-contracts.mjs`）
+- 校验 `BrowserBridge/platform/macos/*.json` 与 `BrowserBridge/platform/windows/*.json` 共 **4 份** Chrome + Firefox Native Messaging 清单均为合法 JSON，`"type" === "stdio"` 且 `"name" === "com.voiceinput.browser_bridge"`。
+- 校验两份 Firefox 清单的 `allowed_extensions` 均包含 `BrowserExtension/dist/firefox-mv3/manifest.json` 声明的 `browser_specific_settings.gecko.id`（`browser-extension@voiceinput.app`）。
+- 校验 `dist/chrome-mv3`、`dist/safari-mv3`、`dist/firefox-mv3` 三个产物的 `manifest_version === 3`、必需权限（`tabs` / `scripting` / `storage` / `nativeMessaging`）与入口文件（`background.js`、`content.js`、目标 UI 页面）齐全。
 
 ---
 
-## 4. 配套最小代码改动
+## 4. 验证边界说明（Firefox 运行态冒烟评估）
 
-1. **`BrowserBridge/tests/p2p/p2p.test.ts`（1 行兼容扩展）**：
-   - 将 `BRIDGE_BIN` 改为优先读取 `process.env.VOICEINPUT_BRIDGE_BIN`，未设置时仍回退到原路径 `../../dist/voiceinput-bridge-darwin-arm64`，100% 保持本地 macOS 用法兼容。
-2. **`BrowserExtension/scripts/smoke-browser-ext.mjs`（新增轻量脚本）**：
-   - 仅在 `deep-verify.yml` 或手动联调时按需运行，不给 `BrowserExtension/package.json` 强绑 Playwright 重依赖（CI 中独立安装或 `npx` 执行，保证日常 `pnpm install` 轻量高速）。
-
----
-
-## 5. 我已替你做出的默认工程决策（如有异议可随时调整）
-
-- **公开仓库零私钥原则**：CI 全部采用命令行覆写无签名构建，不要求配置 Apple Developer 证书 Secrets。
-- **Go / pnpm 缓存**：全部启用官方缓存并绑定锁文件（`go.sum`、`pnpm-lock.yaml`），避免每次重复下载。
-- **真浏览器测试不污染日常依赖**：Playwright 与 `addons-linter` 只在 `deep-verify.yml` 中安装运行，不拖慢 `BrowserExtension` 日常开发与 `ci.yml`。
-- **定时巡检频率设为每周一次**：既能定期兜底上游镜像/Xcode 更新，又几乎不消耗 macOS Runner 配额。
+- **已覆盖的 Firefox 验证层**：
+  1. 单元与契约层：`tests/unit/protocol.test.ts` 验证 Firefox `BrowserType` 协议往返与 MV3 Manifest 结构；`verify-contracts.mjs` 强制校验 Firefox Native Messaging `allowed_extensions` 与 `gecko.id` 一致性。
+  2. 静态与 AMO 合规层：`deep-verify.yml` 使用 Mozilla 官方 `addons-linter` 对 `dist/firefox-mv3` 执行严格 MV3 / CSP / `data_collection_permissions` / JS 语法检查（0 errors）。
+  3. 协议与多浏览器运行层：`p2p.test.ts` 的 `P2P-09`（`moz-extension://` Origin 校验、6 位配对、重连）与 `P2P-10`（Chrome/Safari/Firefox 三浏览器并发在线路由与 `TASK_BUSY` 全机互斥）在真实 `voiceinput-bridge` 进程下回归。
+- **当前明确不引入的项**：Playwright Firefox 不支持像 Chromium `--load-extension` 那样通过稳定公开 API 直接加载未签名 MV3 临时扩展（依赖非标准 RDP/Marionette 私有协议，极易随 Firefox 版本更新产生 CI 抖动）。因此遵循「零 flaky 测试」原则，Firefox 暂以 `addons-linter` + `verify-contracts.mjs` + `P2P-09/10` 构成确定性防线，待上游浏览器自动化提供稳定 MV3 临时加载通道后再评估补齐。
