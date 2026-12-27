@@ -29,10 +29,11 @@ use voiceinput_mcp::router::{McpBackendDelegate, McpProtocolRouter, McpStatusSna
 use voiceinput_mcp::transport::{start_local_mcp_server, LocalMcpServerHandle};
 use voiceinput_mcp::DEFAULT_WINDOWS_PIPE_NAME;
 use voiceinput_onnx::{ModelRegistry, WindowsManifestSection, WindowsOfflineSpeechEngine};
-use windows::core::{w, PCWSTR};
+use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U;
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES, D2D_SIZE_U,
+    D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
 };
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWINDOWATTRIBUTE};
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT};
