@@ -1,0 +1,250 @@
+name: Build Preview Artifacts & Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'App/**'
+      - 'MCPBridge/**'
+      - 'Packages/**'
+      - 'Resources/**'
+      - 'BrowserExtension/**'
+      - 'project.yml'
+      - '.github/workflows/build-preview.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-preview-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-extensions:
+    name: Build Browser Extensions (Chrome / Edge / Safari MV3)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: BrowserExtension/pnpm-lock.yaml
+
+      - name: Install, verify, and build extensions
+        working-directory: BrowserExtension
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm test
+          pnpm build:all
+
+      - name: Package browser extension archives
+        working-directory: BrowserExtension
+        run: |
+          mkdir -p out/VoiceInput-Chrome-Edge-Extension out/VoiceInput-Safari-Extension-MV3
+          cp -R dist/chrome-mv3/. out/VoiceInput-Chrome-Edge-Extension/
+          cp -R dist/safari-mv3/. out/VoiceInput-Safari-Extension-MV3/
+          (cd out && zip -rq VoiceInput-Chrome-Edge-Extension.zip VoiceInput-Chrome-Edge-Extension)
+          (cd out && zip -rq VoiceInput-Safari-Extension-MV3.zip VoiceInput-Safari-Extension-MV3)
+          ls -lh out/*.zip
+
+      - name: Upload Chrome / Edge Extension Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceInput-Chrome-Edge-Extension
+          path: BrowserExtension/out/VoiceInput-Chrome-Edge-Extension.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Safari MV3 Bundle Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceInput-Safari-Extension-MV3
+          path: BrowserExtension/out/VoiceInput-Safari-Extension-MV3.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  build-macos:
+    name: Build Unsigned macOS App & Safari Extension (arm64)
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Print macOS and Xcode environment
+        run: |
+          sw_vers
+          uname -m
+          xcode-select -p
+          xcodebuild -version
+          ls -la /Applications | grep -i xcode || true
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build unsigned ad-hoc VoiceInput.app (Release arm64)
+        run: |
+          xcodebuild \
+            -project VoiceInput.xcodeproj \
+            -scheme VoiceInput \
+            -configuration Release \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=YES \
+            DEVELOPMENT_TEAM="" \
+            ENABLE_HARDENED_RUNTIME=NO \
+            build
+
+      - name: Ad-hoc sign and archive VoiceInput.app
+        run: |
+          mkdir -p build/out
+          APP_PATH="build/DerivedData/Build/Products/Release/VoiceInput.app"
+          test -d "$APP_PATH"
+          if [ -f "$APP_PATH/Contents/MacOS/voiceinput-mcp" ]; then
+            codesign --force --sign - "$APP_PATH/Contents/MacOS/voiceinput-mcp"
+          fi
+          codesign --force --deep --sign - "$APP_PATH"
+          codesign --verify --deep --strict "$APP_PATH" || true
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" build/out/VoiceInput-macOS-arm64-unsigned.zip
+          ls -lh build/out/VoiceInput-macOS-arm64-unsigned.zip
+
+      - name: Upload macOS App Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceInput-macOS-App-unsigned
+          path: build/out/VoiceInput-macOS-arm64-unsigned.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Setup pnpm for Safari Web Extension wrapper
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js for Safari Web Extension wrapper
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build unsigned Safari Web Extension macOS wrapper app
+        working-directory: BrowserExtension
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:safari
+          bash scripts/build-safari.sh
+          SAFARI_PROJ="safari-xcode/VoiceInputSafariExtension/VoiceInputSafariExtension.xcodeproj"
+          test -d "$SAFARI_PROJ"
+          xcodebuild \
+            -project "$SAFARI_PROJ" \
+            -scheme "VoiceInputSafariExtension" \
+            -configuration Release \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath safari-xcode/DerivedData \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=YES \
+            DEVELOPMENT_TEAM="" \
+            ENABLE_HARDENED_RUNTIME=NO \
+            build
+          SAFARI_APP="safari-xcode/DerivedData/Build/Products/Release/VoiceInputSafariExtension.app"
+          test -d "$SAFARI_APP"
+          codesign --force --deep --sign - "$SAFARI_APP"
+          mkdir -p ../build/out
+          ditto -c -k --sequesterRsrc --keepParent "$SAFARI_APP" ../build/out/VoiceInput-Safari-Extension-macOS-unsigned.zip
+          ls -lh ../build/out/VoiceInput-Safari-Extension-macOS-unsigned.zip
+
+      - name: Upload Safari macOS Extension App Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoiceInput-Safari-Extension-macOS-unsigned
+          path: build/out/VoiceInput-Safari-Extension-macOS-unsigned.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-preview-release:
+    name: Publish Rolling Public Preview Release
+    needs: [build-extensions, build-macos]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        working-directory: release-assets
+        run: |
+          sha256sum *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update preview GitHub Pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="preview"
+          TITLE="VoiceInput Prototype Preview (Unsigned)"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            TITLE="VoiceInput ${TAG} (Unsigned Prototype)"
+          fi
+
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          BUILD_DATE="$(date -u +'%Y-%m-%d %H:%M UTC')"
+
+          cat > /tmp/release_notes.md <<EOF
+          > **Prototype Build / 未签名原型体验包** — Built automatically from commit \`${SHORT_SHA}\` (${BUILD_DATE}).
+          > These binaries use ad-hoc signing only (not notarized by Apple).
+
+          ### Downloads / 下载说明
+
+          - **\`VoiceInput-macOS-arm64-unsigned.zip\`** — Native macOS App (Apple Silicon, macOS 26+).
+            Unzip, drag \`VoiceInput.app\` to \`/Applications\`, then run \`xattr -cr /Applications/VoiceInput.app\` (or Right-Click → Open) to bypass macOS Gatekeeper for unsigned prototypes.
+          - **\`VoiceInput-Chrome-Edge-Extension.zip\`** — Chrome / Edge / Brave / Arc (Manifest V3).
+            Unzip, open \`chrome://extensions\` or \`edge://extensions\`, enable **Developer mode**, and click **Load unpacked**.
+          - **\`VoiceInput-Safari-Extension-macOS-unsigned.zip\`** — Safari Web Extension wrapper app (macOS, unsigned).
+            Unzip and launch once, then enable **Allow Unsigned Extensions** in Safari Developer settings and turn on VoiceInput in Safari Extensions.
+          - **\`VoiceInput-Safari-Extension-MV3.zip\`** — Raw Safari MV3 web extension bundle for custom Xcode conversion.
+          - **\`SHA256SUMS.txt\`** — Checksums for all packages.
+
+          _GitHub Actions Artifacts are also retained on the corresponding workflow run._
+          EOF
+
+          if gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --repo "${GITHUB_REPOSITORY}" --clobber
+            gh release edit "$TAG" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "$TITLE" \
+              --notes-file /tmp/release_notes.md \
+              --prerelease \
+              --target "${GITHUB_SHA}"
+          else
+            gh release create "$TAG" release-assets/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "$TITLE" \
+              --notes-file /tmp/release_notes.md \
+              --prerelease \
+              --target "${GITHUB_SHA}"
+          fi
