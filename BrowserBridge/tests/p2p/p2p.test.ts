@@ -23,17 +23,17 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-const requireFromExt = createRequire('/Users/daubert/VoiceInput/BrowserExtension/package.json');
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const requireFromExt = createRequire(path.resolve(__dirname, '../../../BrowserExtension/package.json'));
 const WS = requireFromExt('ws') as typeof import('ws').default;
 
 // Import real BrowserExtension production modules directly!
-import { ServiceCoordinator } from '/Users/daubert/VoiceInput/BrowserExtension/src/shared/background/service-coordinator.ts';
-import { LocalWSTransport, type WebSocketLike } from '/Users/daubert/VoiceInput/BrowserExtension/src/shared/protocol/ws-transport.ts';
-import { SettingsStore, createChromeStorageBackend, type StorageBackend } from '/Users/daubert/VoiceInput/BrowserExtension/src/shared/policy/settings-store.ts';
-import type { TabExecutionAdapter, TabMeta } from '/Users/daubert/VoiceInput/BrowserExtension/src/shared/background/command-router.ts';
-import { ActionExecutor } from '/Users/daubert/VoiceInput/BrowserExtension/src/shared/dom-engine/action-executor.ts';
+import { ServiceCoordinator } from '../../../BrowserExtension/src/shared/background/service-coordinator.ts';
+import { LocalWSTransport, type WebSocketLike } from '../../../BrowserExtension/src/shared/protocol/ws-transport.ts';
+import { SettingsStore, createChromeStorageBackend, type StorageBackend } from '../../../BrowserExtension/src/shared/policy/settings-store.ts';
+import type { TabExecutionAdapter, TabMeta } from '../../../BrowserExtension/src/shared/background/command-router.ts';
+import { ActionExecutor } from '../../../BrowserExtension/src/shared/dom-engine/action-executor.ts';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BRIDGE_BIN = path.resolve(__dirname, '../../dist/voiceinput-bridge-darwin-arm64');
 const FAKE_AGENT_SCRIPT = path.resolve(__dirname, 'fake-claude-agent.mjs');
 
