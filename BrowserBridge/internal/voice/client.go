@@ -46,14 +46,14 @@ type IPCClient struct {
 	socketPath string
 	tokenPath  string
 
-	mu              sync.Mutex
-	conn            net.Conn
-	available       bool
-	activeReqID     string
-	activeOnEvent   func(protocol.VoiceTranscriptPayload)
-	onStatusChange  func(available bool, reason protocol.ErrorCode)
-	cancel          context.CancelFunc
-	closed          bool
+	mu             sync.Mutex
+	conn           net.Conn
+	available      bool
+	activeReqID    string
+	activeOnEvent  func(protocol.VoiceTranscriptPayload)
+	onStatusChange func(available bool, reason protocol.ErrorCode)
+	cancel         context.CancelFunc
+	closed         bool
 }
 
 // NewIPCClient creates a loose-coupled VoiceInput IPC client.

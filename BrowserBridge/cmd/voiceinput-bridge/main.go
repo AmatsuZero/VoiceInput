@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/daubert/voiceinput/browser-bridge/internal/agent"
+	"github.com/daubert/voiceinput/browser-bridge/internal/appdriver"
 	"github.com/daubert/voiceinput/browser-bridge/internal/config"
 	"github.com/daubert/voiceinput/browser-bridge/internal/control"
 	"github.com/daubert/voiceinput/browser-bridge/internal/driver"
@@ -19,6 +20,7 @@ import (
 	"github.com/daubert/voiceinput/browser-bridge/internal/lifecycle"
 	"github.com/daubert/voiceinput/browser-bridge/internal/logging"
 	"github.com/daubert/voiceinput/browser-bridge/internal/mcpserver"
+	"github.com/daubert/voiceinput/browser-bridge/internal/policy"
 	"github.com/daubert/voiceinput/browser-bridge/internal/protocol"
 	"github.com/daubert/voiceinput/browser-bridge/internal/safety"
 	"github.com/daubert/voiceinput/browser-bridge/internal/shim"
@@ -67,6 +69,8 @@ type daemonApp struct {
 	pairing        *gateway.PairingManager
 	gwServer       *gateway.Server
 	browserDriver  *driver.WebExtensionDriver
+	appRegistry    *appdriver.Registry
+	policyEngine   *policy.Engine
 	safetyGate     *safety.Gate
 	leases         *mcpserver.LeaseManager
 	mcpCore        *mcpserver.Core
@@ -185,6 +189,13 @@ func runDaemon(args []string) int {
 		fmt.Fprintf(os.Stderr, "init risk engine: %v\n", err)
 		return 1
 	}
+	policyEngine, err := policy.NewEngine()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "init app policy engine: %v\n", err)
+		return 1
+	}
+	appRegistry := appdriver.NewRegistry(appdriver.DefaultIdleTimeout)
+	appRegistry.Register(appdriver.NewBrowserAppDriver(webDriver, registry))
 	safetyGate := safety.NewGate(registry, 0, 0)
 	leaseMgr := mcpserver.NewLeaseManager(mcpserver.LeaseManagerOptions{
 		Registry:              registry,
@@ -195,6 +206,8 @@ func runDaemon(args []string) int {
 	mcpCore := mcpserver.NewCore(mcpserver.CoreOptions{
 		Leases:     leaseMgr,
 		Driver:     webDriver,
+		AppReg:     appRegistry,
+		PolicyEng:  policyEngine,
 		Gate:       safetyGate,
 		RiskEngine: riskEngine,
 		Pairing:    pairingMgr,
@@ -217,6 +230,8 @@ func runDaemon(args []string) int {
 		journalStore:    journalStore,
 		pairing:         pairingMgr,
 		browserDriver:   webDriver,
+		appRegistry:     appRegistry,
+		policyEngine:    policyEngine,
 		safetyGate:      safetyGate,
 		leases:          leaseMgr,
 		mcpCore:         mcpCore,
@@ -605,7 +620,7 @@ func (a *daemonApp) GetMCPConfig(_ context.Context) (control.MCPConfigResult, er
 	return control.MCPConfigResult{
 		StdioConfig: map[string]any{
 			"mcpServers": map[string]any{
-				"voiceinput-browser": map[string]any{
+				"voiceinput-control": map[string]any{
 					"command": cmdPath,
 					"args":    []string{"mcp-stdio"},
 				},

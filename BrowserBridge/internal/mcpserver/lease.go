@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/daubert/voiceinput/browser-bridge/internal/appdriver"
 	"github.com/daubert/voiceinput/browser-bridge/internal/driver"
 	"github.com/daubert/voiceinput/browser-bridge/internal/gateway"
 	"github.com/daubert/voiceinput/browser-bridge/internal/protocol"
@@ -25,11 +26,15 @@ const (
 type TaskLease struct {
 	TaskID             string
 	SessionID          string
-	Origin             string // "sidepanel" | "external_mcp"
+	Origin             string // "sidepanel" | "hud" | "external_mcp"
 	ExternalClientName string
 	OwnerConnID        string
 	ClientInstanceID   string
 	BrowserType        string
+	TargetAppID        string // "browser" | "blender" | "davinci_resolve" | "photoshop" | ...
+	DocumentHint       string
+	UndoTier           appdriver.UndoTier
+	Checkpoint         *appdriver.CheckpointHandle
 	WindowID           int
 	AgentID            string
 	Summary            string
@@ -41,7 +46,60 @@ type TaskLease struct {
 	Ctx       context.Context
 	Cancel    context.CancelFunc
 
-	lastActivity atomic.Int64
+	StoppingHostOp atomic.Bool
+	lastActivity   atomic.Int64
+	hostOpMu       sync.Mutex
+	hostOpDone     chan struct{}
+	hostOpActive   bool
+}
+
+// BeginHostOp marks an in-flight synchronous host application operation so Stop can await completion cleanly.
+func (l *TaskLease) BeginHostOp() {
+	l.hostOpMu.Lock()
+	defer l.hostOpMu.Unlock()
+	if !l.hostOpActive {
+		l.hostOpActive = true
+		l.hostOpDone = make(chan struct{})
+	}
+}
+
+// EndHostOp clears the in-flight host operation flag and wakes any Stop waiter.
+func (l *TaskLease) EndHostOp() {
+	l.hostOpMu.Lock()
+	defer l.hostOpMu.Unlock()
+	if l.hostOpActive {
+		l.hostOpActive = false
+		if l.hostOpDone != nil {
+			close(l.hostOpDone)
+			l.hostOpDone = nil
+		}
+	}
+}
+
+// HasInFlightHostOp reports whether a synchronous host tool call is still executing.
+func (l *TaskLease) HasInFlightHostOp() bool {
+	l.hostOpMu.Lock()
+	defer l.hostOpMu.Unlock()
+	return l.hostOpActive
+}
+
+// WaitHostOp waits up to timeout for an in-flight host operation to settle.
+func (l *TaskLease) WaitHostOp(timeout time.Duration) bool {
+	l.hostOpMu.Lock()
+	done := l.hostOpDone
+	active := l.hostOpActive
+	l.hostOpMu.Unlock()
+	if !active || done == nil {
+		return true
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		return false
+	}
 }
 
 // Touch updates the lease's last tool activity timestamp for idle timeout tracking.
@@ -69,6 +127,8 @@ func (l *TaskLease) ToSummary() *protocol.ActiveTaskSummary {
 		Origin:             l.Origin,
 		ExternalClientName: l.ExternalClientName,
 		BrowserType:        l.BrowserType,
+		TargetAppID:        l.TargetAppID,
+		UndoTier:           string(l.UndoTier),
 		WindowID:           l.WindowID,
 		Summary:            l.Summary,
 		StartedAt:          l.StartedAt,
@@ -91,10 +151,10 @@ type LeaseManager struct {
 	externalAcceptWait    time.Duration
 	allowExternalNoPrompt bool
 
-	mu               sync.Mutex
-	active           *TaskLease
-	pendingExtReq    map[string]chan externalAuthResult
-	onLeaseReleased  func(taskID string, reason string)
+	mu              sync.Mutex
+	active          *TaskLease
+	pendingExtReq   map[string]chan externalAuthResult
+	onLeaseReleased func(taskID string, reason string)
 }
 
 // LeaseManagerOptions configures LeaseManager.
@@ -190,6 +250,8 @@ func (m *LeaseManager) AcquireSidePanelLease(
 		Origin:           "sidepanel",
 		ClientInstanceID: clientInfo.ClientInstanceID,
 		BrowserType:      clientInfo.BrowserType,
+		TargetAppID:      "browser",
+		UndoTier:         appdriver.UndoTierManualOnly,
 		WindowID:         req.WindowID,
 		AgentID:          req.AgentID,
 		Summary:          truncateSummary(req.Prompt, 64),
@@ -328,6 +390,8 @@ func (m *LeaseManager) StartExternalSession(
 		OwnerConnID:        ownerConnID,
 		ClientInstanceID:   clientInfo.ClientInstanceID,
 		BrowserType:        clientInfo.BrowserType,
+		TargetAppID:        "browser",
+		UndoTier:           appdriver.UndoTierManualOnly,
 		WindowID:           windowID,
 		Summary:            truncateSummary(goal, 64),
 		StartedAt:          time.Now().UnixMilli(),
@@ -527,3 +591,92 @@ func truncateSummary(s string, maxRunes int) string {
 	}
 	return string(r[:maxRunes]) + "..."
 }
+
+// StartAppSession acquires the machine-wide singleton lease strictly locked to one desktop TargetAppID.
+func (m *LeaseManager) StartAppSession(
+	origin string,
+	ownerConnID string,
+	clientName string,
+	appID string,
+	goal string,
+	undoTier appdriver.UndoTier,
+	docHint string,
+) (*TaskLease, error) {
+	if appID == "" {
+		return nil, protocol.NewCodedError(protocol.ErrInvalidMessage, "app_id is required")
+	}
+	if origin == "" {
+		origin = "external_mcp"
+	}
+	if clientName == "" {
+		clientName = "external-mcp-client"
+	}
+	m.mu.Lock()
+	if m.active != nil {
+		busy := m.active.ToSummary()
+		m.mu.Unlock()
+		return nil, protocol.NewCodedError(protocol.ErrTaskBusy,
+			fmt.Sprintf("another task (%s) is already active on %s", busy.TaskID, busy.TargetAppID),
+			map[string]any{"activeTask": busy})
+	}
+	tok, err := newEphemeralToken()
+	if err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
+	leaseCtx, leaseCancel := context.WithCancel(context.Background())
+	lease := &TaskLease{
+		TaskID:             protocol.NewID("task"),
+		SessionID:          protocol.NewID("appsess"),
+		Origin:             origin,
+		ExternalClientName: clientName,
+		OwnerConnID:        ownerConnID,
+		TargetAppID:        appID,
+		DocumentHint:       docHint,
+		UndoTier:           undoTier,
+		Summary:            truncateSummary(goal, 64),
+		StartedAt:          time.Now().UnixMilli(),
+		TaskMCPToken:       tok,
+		Scope:              safety.NewTaskScope(nil),
+		Snapshots:          safety.NewSnapshotStore(),
+		Ctx:                leaseCtx,
+		Cancel:             leaseCancel,
+	}
+	lease.Touch()
+	m.active = lease
+	m.mu.Unlock()
+
+	if origin == "external_mcp" {
+		go m.watchExternalIdle(lease)
+	}
+	return lease, nil
+}
+
+// EndAppSession releases an active desktop app session owned by sessionID/ownerConnID.
+func (m *LeaseManager) EndAppSession(ownerConnID, sessionID, summary string) (*TaskLease, bool) {
+	m.mu.Lock()
+	cur := m.active
+	if cur == nil {
+		m.mu.Unlock()
+		return nil, false
+	}
+	if sessionID != "" && cur.SessionID != sessionID {
+		m.mu.Unlock()
+		return nil, false
+	}
+	if ownerConnID != "" && cur.OwnerConnID != "" && cur.OwnerConnID != ownerConnID {
+		m.mu.Unlock()
+		return nil, false
+	}
+	m.active = nil
+	cb := m.onLeaseReleased
+	m.mu.Unlock()
+
+	m.teardownLease(cur, "done", summary)
+	if cb != nil {
+		cb(cur.TaskID, "done")
+	}
+	return cur, true
+}
+
+// EndExternalSession explicitly releases the external MCP lease (Lease Release Guarantee #1).

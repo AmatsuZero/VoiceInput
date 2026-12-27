@@ -13,10 +13,10 @@ import (
 )
 
 type fakeClientTransport struct {
-	mu      sync.Mutex
-	onSend  func(env protocol.Envelope) error
-	sent    []protocol.Envelope
-	closed  bool
+	mu     sync.Mutex
+	onSend func(env protocol.Envelope) error
+	sent   []protocol.Envelope
+	closed bool
 }
 
 func (f *fakeClientTransport) Send(env protocol.Envelope) error {
@@ -130,7 +130,9 @@ func TestWebExtensionDriverSideEffectCacheMissReturnsUncertain(t *testing.T) {
 	drv := NewWebExtensionDriver(reg)
 	drv.SetTimings(2*time.Second, 10*time.Millisecond)
 	reg.SetLifecycleHooks(
-		func(info gateway.ClientInfo, _ protocol.HelloPayload) { drv.NotifyClientConnected(info.ClientInstanceID) },
+		func(info gateway.ClientInfo, _ protocol.HelloPayload) {
+			drv.NotifyClientConnected(info.ClientInstanceID)
+		},
 		func(clientID string) { drv.NotifyClientDisconnected(clientID) },
 	)
 
@@ -182,7 +184,9 @@ func TestWebExtensionDriverReadOnlyRetriesOnceAfterReconnect(t *testing.T) {
 	drv := NewWebExtensionDriver(reg)
 	drv.SetTimings(2*time.Second, 10*time.Millisecond)
 	reg.SetLifecycleHooks(
-		func(info gateway.ClientInfo, _ protocol.HelloPayload) { drv.NotifyClientConnected(info.ClientInstanceID) },
+		func(info gateway.ClientInfo, _ protocol.HelloPayload) {
+			drv.NotifyClientConnected(info.ClientInstanceID)
+		},
 		func(clientID string) { drv.NotifyClientDisconnected(clientID) },
 	)
 

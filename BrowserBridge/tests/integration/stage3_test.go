@@ -125,20 +125,28 @@ func TestStage3_ExternalMCPClientStdioAndHTTPFullLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools failed: %v", err)
 	}
-	if len(toolsRes.Tools) != 17 {
-		t.Fatalf("expected 17 browser MCP tools, got %d", len(toolsRes.Tools))
-	}
 	forbidden := map[string]bool{
 		"eval_js": true, "execute_script": true, "get_cookies": true,
 		"read_storage": true, "shell_exec": true, "run_command": true, "read_file": true,
 	}
+	browserCount := 0
+	appCount := 0
 	for _, tl := range toolsRes.Tools {
-		if !strings.HasPrefix(tl.Name, "browser_") {
-			t.Fatalf("unexpected non-browser tool %q exposed in Browser MCP", tl.Name)
-		}
 		if forbidden[tl.Name] {
 			t.Fatalf("FORBIDDEN tool %q exposed!", tl.Name)
 		}
+		switch {
+		case strings.HasPrefix(tl.Name, "browser_"):
+			browserCount++
+		case strings.HasPrefix(tl.Name, "app_"):
+			appCount++
+		default:
+			t.Fatalf("unexpected tool %q exposed in baseline App Control Hub MCP", tl.Name)
+		}
+	}
+	if browserCount != 17 || appCount != 6 {
+		t.Fatalf("expected 17 browser_* + 6 app_* tools, got browser=%d app=%d (total=%d)",
+			browserCount, appCount, len(toolsRes.Tools))
 	}
 
 	// 5. Calling browser_snapshot BEFORE browser_session_start MUST fail with UNSOLICITED_TASK_REJECTED.

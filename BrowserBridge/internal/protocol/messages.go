@@ -12,10 +12,10 @@ type WindowSummary struct {
 
 // AgentAvailability describes one local external agent status in hello.ack.
 type AgentAvailability struct {
-	ID      string `json:"id"`      // "claude-code" | "codex"
-	Label   string `json:"label"`   // "Claude Code" | "Codex"
-	Ready   bool   `json:"ready"`   // true when Status == "ready"
-	Status  string `json:"status"`  // "ready" | "not_installed" | "not_logged_in" | "sandbox_unsupported"
+	ID      string `json:"id"`     // "claude-code" | "codex"
+	Label   string `json:"label"`  // "Claude Code" | "Codex"
+	Ready   bool   `json:"ready"`  // true when Status == "ready"
+	Status  string `json:"status"` // "ready" | "not_installed" | "not_logged_in" | "sandbox_unsupported"
 	Version string `json:"version,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 }
@@ -27,6 +27,8 @@ type ActiveTaskSummary struct {
 	Origin             string `json:"origin"` // "sidepanel" | "external_mcp"
 	ExternalClientName string `json:"externalClientName,omitempty"`
 	BrowserType        string `json:"browserType"`
+	TargetAppID        string `json:"targetAppId,omitempty"`
+	UndoTier           string `json:"undoTier,omitempty"`
 	WindowID           int    `json:"windowId"`
 	Summary            string `json:"summary,omitempty"`
 	StartedAt          int64  `json:"startedAt"`

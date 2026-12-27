@@ -9,10 +9,12 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/daubert/voiceinput/browser-bridge/internal/appdriver"
 	"github.com/daubert/voiceinput/browser-bridge/internal/config"
 	"github.com/daubert/voiceinput/browser-bridge/internal/driver"
 	"github.com/daubert/voiceinput/browser-bridge/internal/gateway"
 	"github.com/daubert/voiceinput/browser-bridge/internal/logging"
+	"github.com/daubert/voiceinput/browser-bridge/internal/policy"
 	"github.com/daubert/voiceinput/browser-bridge/internal/protocol"
 	"github.com/daubert/voiceinput/browser-bridge/internal/safety"
 )
@@ -22,19 +24,27 @@ import (
 type Core struct {
 	leases     *LeaseManager
 	driver     driver.BrowserDriver
+	appReg     *appdriver.Registry
+	policyEng  *policy.Engine
 	gate       *safety.Gate
 	riskEngine *safety.RiskEngine
 	pairing    *gateway.PairingManager
 	logger     *logging.RedactedLogger
 
-	mu      sync.Mutex
-	onAudit func(ToolAuditEvent)
+	mu           sync.Mutex
+	onAudit      func(ToolAuditEvent)
+	onHUDEvent   func(event string, payload map[string]any)
+	checkpoints  map[string]appdriver.CheckpointHandle
+	previews     map[string][]appdriver.PreviewFrame
+	approvalHook func(ctx context.Context, req AppApprovalRequest) (bool, error)
 }
 
 // CoreOptions configures the Unified Browser MCP Core.
 type CoreOptions struct {
 	Leases     *LeaseManager
 	Driver     driver.BrowserDriver
+	AppReg     *appdriver.Registry
+	PolicyEng  *policy.Engine
 	Gate       *safety.Gate
 	RiskEngine *safety.RiskEngine
 	Pairing    *gateway.PairingManager
@@ -43,13 +53,21 @@ type CoreOptions struct {
 
 // NewCore constructs the Unified Browser MCP Core.
 func NewCore(opts CoreOptions) *Core {
+	pol := opts.PolicyEng
+	if pol == nil {
+		pol = policy.MustNewEngine()
+	}
 	return &Core{
-		leases:     opts.Leases,
-		driver:     opts.Driver,
-		gate:       opts.Gate,
-		riskEngine: opts.RiskEngine,
-		pairing:    opts.Pairing,
-		logger:     opts.Logger,
+		leases:      opts.Leases,
+		driver:      opts.Driver,
+		appReg:      opts.AppReg,
+		policyEng:   pol,
+		gate:        opts.Gate,
+		riskEngine:  opts.RiskEngine,
+		pairing:     opts.Pairing,
+		logger:      opts.Logger,
+		checkpoints: make(map[string]appdriver.CheckpointHandle),
+		previews:    make(map[string][]appdriver.PreviewFrame),
 	}
 }
 
@@ -60,13 +78,28 @@ func (s *Core) SetAuditHandler(fn func(ToolAuditEvent)) {
 	s.mu.Unlock()
 }
 
+// SetHUDEventHandler registers a listener for HUD wake, preview, and stopping_host_op events.
+func (s *Core) SetHUDEventHandler(fn func(event string, payload map[string]any)) {
+	s.mu.Lock()
+	s.onHUDEvent = fn
+	s.mu.Unlock()
+}
+
+// SetAppApprovalHandler installs a Way-A approval handler for desktop application high-risk calls.
+func (s *Core) SetAppApprovalHandler(fn func(ctx context.Context, req AppApprovalRequest) (bool, error)) {
+	s.mu.Lock()
+	s.approvalHook = fn
+	s.mu.Unlock()
+}
+
 // NewMCPServerInstance builds an *mcp.Server bound to one client session context.
 func (s *Core) NewMCPServerInstance(sc sessionContext) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{
-		Name:    "voiceinput-browser",
+		Name:    "voiceinput-control",
 		Version: config.Version,
 	}, nil)
 	s.registerTools(srv, sc)
+	s.registerAppTools(srv, sc)
 	return srv
 }
 
@@ -94,8 +127,8 @@ type authCtxKey struct{}
 
 // HTTPHandler returns the authenticated Streamable HTTP handler mounted at /mcp.
 // Accepts BOTH:
-//   1. Internal Agent Bridge ephemeral task token (`Authorization: Bearer <taskMcpToken>` + `X-VoiceInput-Task-Id`);
-//   2. External HTTP MCP clients (`Authorization: Bearer <externalMcpToken>`).
+//  1. Internal Agent Bridge ephemeral task token (`Authorization: Bearer <taskMcpToken>` + `X-VoiceInput-Task-Id`);
+//  2. External HTTP MCP clients (`Authorization: Bearer <externalMcpToken>`).
 func (s *Core) HTTPHandler() http.Handler {
 	streamable := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		sc, _ := r.Context().Value(authCtxKey{}).(sessionContext)
