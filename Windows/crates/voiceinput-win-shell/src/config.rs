@@ -19,7 +19,7 @@ pub enum ThemePreference {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct WindowsAppConfig {
     pub hotkey_display: String,
     pub hotkey_style: HotkeyTriggerStyle,
@@ -110,10 +110,29 @@ mod tests {
     #[test]
     fn test_default_config_security_invariants() {
         let cfg = WindowsAppConfig::default();
-        assert!(!cfg.local_mcp_enabled, "Local MCP Server MUST be disabled by default");
+        assert!(
+            !cfg.local_mcp_enabled,
+            "Local MCP Server MUST be disabled by default"
+        );
         assert_eq!(cfg.hotkey_display, "Ctrl+Alt+Space");
         assert_eq!(cfg.clipboard_restore_delay_ms, 400);
-        assert!(is_bluetooth_hfp_endpoint_name("AirPods Pro Hands-Free AG Audio"));
-        assert!(!is_bluetooth_hfp_endpoint_name("Realtek Built-in Microphone Array"));
+        assert!(is_bluetooth_hfp_endpoint_name(
+            "AirPods Pro Hands-Free AG Audio"
+        ));
+        assert!(!is_bluetooth_hfp_endpoint_name(
+            "Realtek Built-in Microphone Array"
+        ));
+    }
+
+    #[test]
+    fn partial_config_requires_explicit_mcp_opt_in() {
+        let enabled: WindowsAppConfig =
+            serde_json::from_str(r#"{"localMcpEnabled":true}"#).unwrap();
+        assert!(enabled.local_mcp_enabled);
+        assert_eq!(enabled.idle_model_unload_seconds, 300);
+
+        let omitted: WindowsAppConfig = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(omitted.theme, ThemePreference::Dark);
+        assert!(!omitted.local_mcp_enabled);
     }
 }

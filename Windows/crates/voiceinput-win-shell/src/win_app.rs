@@ -1,57 +1,63 @@
 #![cfg(windows)]
 
-use crate::audio_wasapi::{choose_safe_default_mic, enumerate_capture_devices, WasapiCaptureSession};
+use crate::audio_wasapi::{
+    WasapiCaptureSession, choose_safe_default_mic, enumerate_capture_devices,
+};
 use crate::config::WindowsAppConfig;
 use crate::hotkey::{
-    register_dictation_hotkey_with_fallback, register_escape_cancel, unregister_all,
-    unregister_escape_cancel, HOTKEY_ID_CANCEL_ESC, HOTKEY_ID_DICTATE,
+    HOTKEY_ID_CANCEL_ESC, HOTKEY_ID_DICTATE, register_dictation_hotkey_with_fallback,
+    register_escape_cancel, unregister_all, unregister_escape_cancel,
 };
 use crate::memory_monitor::{
-    current_working_set_mb, total_physical_memory_bytes, WindowsMemoryMonitor,
+    WindowsMemoryMonitor, current_working_set_mb, total_physical_memory_bytes,
 };
-use crate::text_injector::{capture_foreground_target, inject_text_safely, ForegroundTarget, InjectionOutcome};
-use crate::ui_d2d::{dark_palette, CapsuleVisualState, D2DRenderer};
+use crate::text_injector::{
+    ForegroundTarget, InjectionOutcome, capture_foreground_target, inject_text_safely,
+};
+use crate::ui_d2d::{CapsuleVisualState, D2DRenderer, dark_palette};
 use chrono::Utc;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use uuid::Uuid;
+use voiceinput_core_rs::CORE_VERSION;
 use voiceinput_core_rs::contract::{
-    CorePhase, CoreResult, DictationContext, DictationRecord, DictationResult, DictionaryEntry,
-    InterruptionReason, NoopSyncAdapter, PolishMode, SyncState,
+    AsrEngine, CorePhase, CoreResult, DictationContext, DictationRecord, DictationResult,
+    DictionaryEntry, InterruptionReason, NoopSyncAdapter, PolishMode, SyncState,
 };
 use voiceinput_core_rs::coordinator::SessionCoordinator;
 use voiceinput_core_rs::diagnostics::DiagnosticsLogger;
 use voiceinput_core_rs::memory::MemoryBudgetGuard;
 use voiceinput_core_rs::pipeline::PostProcessingPipeline;
 use voiceinput_core_rs::storage::SqliteHistoryStore;
-use voiceinput_core_rs::CORE_VERSION;
-use voiceinput_mcp::router::{McpBackendDelegate, McpProtocolRouter, McpStatusSnapshot};
-use voiceinput_mcp::transport::{start_local_mcp_server, LocalMcpServerHandle};
 use voiceinput_mcp::DEFAULT_WINDOWS_PIPE_NAME;
-use voiceinput_onnx::{ModelRegistry, WindowsManifestSection, WindowsOfflineSpeechEngine};
-use windows::core::w;
+use voiceinput_mcp::router::{McpBackendDelegate, McpProtocolRouter, McpStatusSnapshot};
+use voiceinput_mcp::transport::{LocalMcpServerHandle, start_local_mcp_server};
+use voiceinput_onnx::{
+    ModelRegistry, OnnxAsrEngine, WindowsManifestSection, WindowsOfflineSpeechEngine,
+};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U;
 use windows::Win32::Graphics::Direct2D::{
     D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
 };
-use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWINDOWATTRIBUTE};
+use windows::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
-    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, GetSystemMetrics,
-    LoadCursorW, LoadIconW, PostQuitMessage, RegisterClassW, SetLayeredWindowAttributes, ShowWindow,
-    TranslateMessage, CS_HREDRAW, CS_VREDRAW, IDC_ARROW, IDI_APPLICATION, LWA_ALPHA, MSG,
-    SM_CXSCREEN, SW_HIDE, SW_SHOWNOACTIVATE, WM_APP, WM_DESTROY, WM_HOTKEY, WM_PAINT,
-    WM_POWERBROADCAST, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    GetMessageW, GetSystemMetrics, IDC_ARROW, IDI_APPLICATION, LWA_ALPHA, LoadCursorW, LoadIconW,
+    MSG, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SW_HIDE, SW_SHOWNOACTIVATE,
+    SetLayeredWindowAttributes, ShowWindow, TranslateMessage, WM_APP, WM_DESTROY, WM_HOTKEY,
+    WM_PAINT, WM_POWERBROADCAST, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_POPUP,
 };
+use windows::core::w;
 
 const WM_TRAY_CALLBACK: u32 = WM_APP + 1;
 
@@ -116,9 +122,20 @@ impl McpBackendDelegate for WinMcpDelegate {
     }
 
     fn polish_text(&self, text: &str, mode: PolishMode) -> CoreResult<(String, String)> {
-        let dict = self.runtime.coordinator.history_store().fetch_dictionary_entries();
+        let dict = self
+            .runtime
+            .coordinator
+            .history_store()
+            .fetch_dictionary_entries();
         let pp = PostProcessingPipeline::default();
-        Ok(pp.process(text, mode, &dict, false, Some(self.runtime.coordinator.logger()), None))
+        Ok(pp.process(
+            text,
+            mode,
+            &dict,
+            false,
+            Some(self.runtime.coordinator.logger()),
+            None,
+        ))
     }
 
     fn get_recent_history(
@@ -134,7 +151,10 @@ impl McpBackendDelegate for WinMcpDelegate {
     }
 
     fn get_dictionary(&self) -> Vec<DictionaryEntry> {
-        self.runtime.coordinator.history_store().fetch_dictionary_entries()
+        self.runtime
+            .coordinator
+            .history_store()
+            .fetch_dictionary_entries()
     }
 
     fn upsert_dictionary_term(&self, term: &str, aliases: Vec<String>) -> bool {
@@ -289,7 +309,8 @@ unsafe extern "system" fn capsule_wnd_proc(
                 if let Some(mut cap) = rt.active_capture.lock().unwrap().take() {
                     cap.stop();
                 }
-                rt.coordinator.handle_interruption(InterruptionReason::SystemSleep);
+                rt.coordinator
+                    .handle_interruption(InterruptionReason::SystemSleep);
             }
             LRESULT(1)
         }
@@ -303,7 +324,10 @@ unsafe extern "system" fn capsule_wnd_proc(
                 let h = (rc.bottom - rc.top).max(1) as u32;
                 let hwnd_props = D2D1_HWND_RENDER_TARGET_PROPERTIES {
                     hwnd,
-                    pixelSize: D2D_SIZE_U { width: w, height: h },
+                    pixelSize: D2D_SIZE_U {
+                        width: w,
+                        height: h,
+                    },
                     ..Default::default()
                 };
                 if let Ok(rt) = renderer
@@ -321,8 +345,12 @@ unsafe extern "system" fn capsule_wnd_proc(
                                 }
                                 CorePhase::Listening => CapsuleVisualState::Listening,
                                 CorePhase::Polishing => CapsuleVisualState::Polishing,
-                                CorePhase::FallbackCopied => CapsuleVisualState::FallbackCopiedAmber,
-                                CorePhase::InterruptedSaved => CapsuleVisualState::InterruptedRecovery,
+                                CorePhase::FallbackCopied => {
+                                    CapsuleVisualState::FallbackCopiedAmber
+                                }
+                                CorePhase::InterruptedSaved => {
+                                    CapsuleVisualState::InterruptedRecovery
+                                }
                                 _ => CapsuleVisualState::InsertedWithUndo,
                             }
                         })
@@ -391,16 +419,21 @@ pub fn run_native_windows_app() -> Result<(), String> {
 
     let manifest = WindowsManifestSection::load_embedded();
     let model_registry = Arc::new(ModelRegistry::new(root.clone(), manifest));
-    let asr = Arc::new(WindowsOfflineSpeechEngine::new());
-    let coordinator = Arc::new(SessionCoordinator::with_defaults(
-        asr,
-        PostProcessingPipeline::default(),
-        store,
-        guard.clone(),
-        Arc::new(NoopSyncAdapter),
-        logger,
-        Some(root.join("Spill")),
-    ));
+    let file_asr = Arc::new(OnnxAsrEngine::from_registry(&model_registry));
+    let file_asr_to_unload = file_asr.clone();
+    guard.register_unload_handler(Arc::new(move || file_asr_to_unload.unload_if_possible()));
+    let coordinator = Arc::new(
+        SessionCoordinator::with_defaults(
+            Arc::new(WindowsOfflineSpeechEngine::new()),
+            PostProcessingPipeline::default(),
+            store,
+            guard.clone(),
+            Arc::new(NoopSyncAdapter),
+            logger,
+            Some(root.join("Spill")),
+        )
+        .with_file_asr_engine(file_asr),
+    );
     let memory_monitor = WindowsMemoryMonitor::start(guard);
 
     let mcp_enabled = cfg.local_mcp_enabled;
@@ -460,7 +493,12 @@ pub fn run_native_windows_app() -> Result<(), String> {
         )
         .map_err(|e| format!("CreateWindowExW failed: {:?}", e))?;
 
-        let _ = SetLayeredWindowAttributes(hwnd, windows::Win32::Foundation::COLORREF(0), 245, LWA_ALPHA);
+        let _ = SetLayeredWindowAttributes(
+            hwnd,
+            windows::Win32::Foundation::COLORREF(0),
+            245,
+            LWA_ALPHA,
+        );
         apply_immersive_dark_mode(hwnd, true);
         *runtime.capsule_hwnd.lock().unwrap() = hwnd.0 as isize;
 
@@ -478,7 +516,9 @@ pub fn run_native_windows_app() -> Result<(), String> {
             hIcon: LoadIconW(None, IDI_APPLICATION).unwrap_or_default(),
             ..Default::default()
         };
-        let tip: Vec<u16> = "VoiceInput — 100% 本地离线语音输入".encode_utf16().collect();
+        let tip: Vec<u16> = "VoiceInput — 100% 本地离线语音输入"
+            .encode_utf16()
+            .collect();
         for (dst, src) in nid.szTip.iter_mut().zip(tip.iter()) {
             *dst = *src;
         }

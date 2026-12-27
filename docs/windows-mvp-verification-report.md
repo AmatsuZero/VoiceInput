@@ -41,9 +41,10 @@
 4. **首启 3 步引导与按需 ONNX 模型档位选择**：[04-onboarding-3step.png](windows-assets/04-onboarding-3step.png)
 5. **5 分区设置中心（本地 Named Pipe MCP 与 0 字节脱敏诊断）**：[05-settings-center-mcp.png](windows-assets/05-settings-center-mcp.png)
 
-## 4. 合并 `main` 前边界说明（诚实披露）
+## 4. 2026 年 12 月 27 日 Windows 离线 WAV 转写验证
 
-- **已 100% 完成并经云端 Windows 实测验证**：完整 7-Crate Rust 架构、跨平台核心复用（含共享 C99 `vi_denoiser.c`、共享 `polish-modes.json`、向后兼容的 `models-manifest.json` Windows 分区）、SQLite 3 WAL 历史与紧急日志回放、0 字节脱敏诊断与 `.zip` 导出、真实 Windows Named Pipe 当前用户单 ACE DACL + `voiceinput-mcp.exe` 桥接、纯 Win32 / Direct2D 渲染与 2.82 MB 零外挂发行包、以及 GitHub Actions 持续验证工作流。
-- **需要后续有实体 Windows PC（或挂载真实 ONNX 权重后）做真机冒烟的最后一公里**：
-  1. **真实 ONNX Runtime 动态库推理接线**：当前 `voiceinput-onnx` 已完成按需下载/离线导入目录管理、流式 SHA-256 校验、DirectML 硬件档位推荐与热切换框架，但尚未在 CI 下载 260 MB 真实 `onnxruntime-directml` DLL 与 `SenseVoice-Small INT8` 权重做真实人声 WAV 转写（当前使用内置降级/确定性适配接口，待配置真实模型镜像 URL 与 SHA-256 后即可零改架构热接入）。
-  2. **实体 Windows 10/11 桌面交互手感验证**：托盘弹窗与设置中心完整鼠标点击事件表单、物理麦克风真实 WASAPI 采集 + 蓝牙耳机 A2DP 切换实测、以及 Word / 微信 / VS Code / 管理员提权窗口的真实 `SendInput` + UIPI 实机手测。
+Windows x64 CI 启动了发布版 `VoiceInput.exe`，通过本地 MCP `transcribe_audio_file` 验证 SenseVoice Small int8 与 ONNX Runtime 1.20.1 CPU 的真实推理。中英文公开 WAV 的输出哈希均与固定参考结果一致。缺少模型时 MCP 返回安装提示，原生测试通过了损坏模型拦截和会话卸载，进程输出及诊断日志未包含样本转写原文。两个发布版可执行文件合计 2.87 MiB，通过 10 MiB 体积门槛。[Windows CI 验证记录](https://github.com/AmatsuZero/VoiceInput/actions/runs/52102816301)
+
+安装路径和 MCP 开关见 [README 的 Windows 章节](../README.md#windows-开发与验收状态)。
+
+实时听写和 DirectML 推理仍待接入。实体 Windows 10/11 验收还包括托盘与设置交互、物理麦克风、蓝牙耳机切换，以及 Word、微信、VS Code 和管理员权限窗口的跨应用输入。
