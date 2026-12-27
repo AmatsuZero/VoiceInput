@@ -70,7 +70,15 @@ cargo build --locked --release --workspace --target x86_64-pc-windows-msvc
 cargo test --locked --workspace --target x86_64-pc-windows-msvc
 ```
 
-产物位于 `Windows/target/x86_64-pc-windows-msvc/release/`。模型接线和实机验收范围见 [Windows MVP 验证报告](docs/windows-mvp-verification-report.md)。
+产物位于 `Windows/target/x86_64-pc-windows-msvc/release/`。
+
+#### Windows 开发与验收状态
+
+- **当前 Preview** 已包含 Windows x64 原生客户端、录音流程和本地 MCP。模型导入与校验已有实现，应用仍使用占位识别引擎。ONNX 适配器目前只检查模型和运行库文件，即使导入了模型，预览版也无法把录音转成文字。
+- **没有实体 Windows 设备时**，仍可开发 ONNX Runtime 推理并接入应用。在 Windows CI（`windows-latest`）或 Windows 虚拟机中，可用已知转写内容的人声 WAV 验证 CPU 推理。现有 CI 已覆盖 Windows 构建和自动化测试，真实模型转写测试待补。
+- **待实体 Windows 设备验收** 包括物理麦克风采集、蓝牙耳机切换、不同应用和权限级别下的文字输入，以及从快捷键录音到转写填入文本框的完整流程。当前没有可用的实体 Windows 测试设备，这些验收暂挂。
+
+已完成的 Windows 验证和待验收范围见 [Windows MVP 验证报告](docs/windows-mvp-verification-report.md)。
 
 ## 仓库结构
 
