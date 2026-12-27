@@ -119,6 +119,11 @@ test('blocks direct commit on main without ALLOW_MAIN_COMMIT=1 and allows with i
 });
 
 test('check-staged.sh catches dirty Swift formatting and passes after swiftformat', () => {
+  const swiftFormatProbe = spawnSync('which', ['swiftformat'], { encoding: 'utf8' });
+  if (swiftFormatProbe.status !== 0) {
+    console.log('  [SKIP] swiftformat not installed on this runner; skipping Swift format gate assertion');
+    return;
+  }
   const tmp = initTempGitRepo('feat/swift-dirty');
   try {
     fs.copyFileSync(path.join(REPO_ROOT, '.swiftformat'), path.join(tmp, '.swiftformat'));

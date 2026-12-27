@@ -11,10 +11,10 @@ import (
 
 func TestDefaultPathsForOS(t *testing.T) {
 	mac := defaultPathsForOS("darwin", "/Users/alice", "")
-	if !strings.HasSuffix(mac.ControlSocket, "/Library/Application Support/VoiceInput/bridge/daemon.sock") {
+	if !strings.HasSuffix(filepath.ToSlash(mac.ControlSocket), "/Library/Application Support/VoiceInput/bridge/daemon.sock") {
 		t.Fatalf("unexpected mac control socket: %s", mac.ControlSocket)
 	}
-	if !strings.HasSuffix(mac.VoiceSocket, "/Library/Application Support/VoiceInput/ipc/voice.sock") {
+	if !strings.HasSuffix(filepath.ToSlash(mac.VoiceSocket), "/Library/Application Support/VoiceInput/ipc/voice.sock") {
 		t.Fatalf("unexpected mac voice socket: %s", mac.VoiceSocket)
 	}
 	if !strings.Contains(mac.AppGroupDir, DefaultTeamID+"."+AppGroupSuffix) {
