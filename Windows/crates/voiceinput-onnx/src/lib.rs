@@ -6,6 +6,10 @@
 //! - Models are stored in `%LOCALAPPDATA%\VoiceInput\Models\` and dynamic runtime DLLs in
 //!   `%LOCALAPPDATA%\VoiceInput\Runtime\`, verified via streaming SHA-256 before activation.
 
+mod sensevoice;
+mod sensevoice_features;
+
+use sensevoice::{SENSEVOICE_ID, SenseVoiceSession, TOKENS_HASH, verify_asset};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -80,15 +84,16 @@ struct RootManifest {
 impl WindowsManifestSection {
     pub fn load_embedded() -> Self {
         let raw = include_str!("../../../../Resources/models-manifest.json");
-        let parsed: RootManifest =
-            serde_json::from_str(raw).expect("Embedded Resources/models-manifest.json must contain valid windows section");
+        let parsed: RootManifest = serde_json::from_str(raw)
+            .expect("Embedded Resources/models-manifest.json must contain valid windows section");
         parsed.windows
     }
 
     pub fn load_from_path(path: &Path) -> CoreResult<Self> {
         let raw = fs::read_to_string(path)?;
-        let parsed: RootManifest = serde_json::from_str(&raw)
-            .map_err(|e| CoreError::InvalidArgument(format!("Invalid models-manifest.json: {}", e)))?;
+        let parsed: RootManifest = serde_json::from_str(&raw).map_err(|e| {
+            CoreError::InvalidArgument(format!("Invalid models-manifest.json: {}", e))
+        })?;
         Ok(parsed.windows)
     }
 
@@ -284,7 +289,10 @@ impl ModelRegistry {
                 self.states.lock().expect("lock").insert(
                     model_id.to_string(),
                     ModelInstallState::VerificationFailed {
-                        reason: format!("SHA-256 mismatch: expected {}, got {}", expected, actual_hash),
+                        reason: format!(
+                            "SHA-256 mismatch: expected {}, got {}",
+                            expected, actual_hash
+                        ),
                     },
                 );
                 return Err(CoreError::InvalidArgument(format!(
@@ -343,7 +351,7 @@ impl ModelRegistry {
 
 // MARK: - Inference Engine Adapters (Zero-Dependency Startup + Hot Unload)
 
-/// Zero-download starter ASR adapter (uses Windows Offline Speech when available; never blocks launch).
+/// Placeholder for Windows live dictation while physical-device acceptance is pending.
 pub struct WindowsOfflineSpeechEngine {
     loaded: AtomicBool,
 }
@@ -367,7 +375,11 @@ impl AsrEngine for WindowsOfflineSpeechEngine {
         "win-offline-speech"
     }
 
-    fn transcribe(&self, pcm_16k_mono: &[i16], _sample_rate_hz: i32) -> CoreResult<AsrTranscriptionOutput> {
+    fn transcribe(
+        &self,
+        pcm_16k_mono: &[i16],
+        _sample_rate_hz: i32,
+    ) -> CoreResult<AsrTranscriptionOutput> {
         self.loaded.store(true, Ordering::SeqCst);
         if pcm_16k_mono.is_empty() {
             return Ok(AsrTranscriptionOutput {
@@ -377,7 +389,8 @@ impl AsrEngine for WindowsOfflineSpeechEngine {
             });
         }
         Err(CoreError::AsrFailed(
-            "尚未下载本地 ONNX 语音模型。请在「设置 → 模型与内存」中一键下载轻量中文 ONNX 模型（约 260 MB）或导入离线模型目录。".into(),
+            "Windows 实时听写转写尚未接入。可以通过本地 MCP 对 WAV 文件使用 SenseVoice CPU 转写。"
+                .into(),
         ))
     }
 
@@ -386,35 +399,33 @@ impl AsrEngine for WindowsOfflineSpeechEngine {
     }
 }
 
-/// ONNX Runtime ASR Engine adapter supporting DirectML GPU/NPU + CPU auto-fallback and instant weight unload.
+/// Lazily loads the verified SenseVoice CPU model and releases weights when idle.
 pub struct OnnxAsrEngine {
-    model_id: String,
     model_dir: PathBuf,
     runtime_dir: PathBuf,
-    preferred_ep: ExecutionProvider,
-    session_loaded: AtomicBool,
+    session: Mutex<Option<SenseVoiceSession>>,
     unload_count: AtomicUsize,
 }
 
 impl OnnxAsrEngine {
-    pub fn new(
-        model_id: String,
-        model_dir: PathBuf,
-        runtime_dir: PathBuf,
-        preferred_ep: ExecutionProvider,
-    ) -> Self {
+    pub fn new(model_dir: PathBuf, runtime_dir: PathBuf) -> Self {
         Self {
-            model_id,
             model_dir,
             runtime_dir,
-            preferred_ep,
-            session_loaded: AtomicBool::new(false),
+            session: Mutex::new(None),
             unload_count: AtomicUsize::new(0),
         }
     }
 
+    pub fn from_registry(registry: &ModelRegistry) -> Self {
+        Self::new(
+            registry.models_root.join(SENSEVOICE_ID),
+            registry.runtime_root.clone(),
+        )
+    }
+
     pub fn is_session_loaded(&self) -> bool {
-        self.session_loaded.load(Ordering::SeqCst)
+        self.session.lock().expect("lock").is_some()
     }
 
     pub fn unload_count(&self) -> usize {
@@ -422,56 +433,67 @@ impl OnnxAsrEngine {
     }
 
     pub fn resolved_execution_provider(&self) -> ExecutionProvider {
-        if self.preferred_ep == ExecutionProvider::DirectML
-            && self.runtime_dir.join("DirectML.dll").is_file()
-        {
-            ExecutionProvider::DirectML
-        } else {
-            ExecutionProvider::Cpu
-        }
+        ExecutionProvider::Cpu
+    }
+
+    fn open_session(&self) -> CoreResult<SenseVoiceSession> {
+        let manifest = WindowsManifestSection::load_embedded();
+        let spec = manifest
+            .find_model(SENSEVOICE_ID)
+            .expect("embedded SenseVoice spec");
+        let model_path = self.model_dir.join(&spec.entry_file);
+        let tokens_path = self.model_dir.join(&spec.tokens_file);
+        verify_asset(&model_path, &spec.sha256, "model")?;
+        verify_asset(&tokens_path, TOKENS_HASH, "token table")?;
+
+        #[cfg(windows)]
+        let runtime_path = {
+            let path = self.runtime_dir.join("onnxruntime.dll");
+            verify_asset(&path, sensevoice::RUNTIME_HASH, "ONNX Runtime DLL")?;
+            path
+        };
+        #[cfg(target_os = "macos")]
+        let runtime_path = self.runtime_dir.join("libonnxruntime.dylib");
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let runtime_path = self.runtime_dir.join("libonnxruntime.so");
+        SenseVoiceSession::open(&runtime_path, &model_path, &tokens_path)
     }
 }
 
 impl AsrEngine for OnnxAsrEngine {
     fn engine_id(&self) -> &str {
-        &self.model_id
+        SENSEVOICE_ID
     }
 
-    fn transcribe(&self, pcm_16k_mono: &[i16], _sample_rate_hz: i32) -> CoreResult<AsrTranscriptionOutput> {
-        if pcm_16k_mono.is_empty() {
-            return Ok(AsrTranscriptionOutput {
-                text: String::new(),
-                engine_id: self.model_id.clone(),
-                confidence: None,
-            });
+    fn transcribe(&self, pcm: &[i16], sample_rate_hz: i32) -> CoreResult<AsrTranscriptionOutput> {
+        if sample_rate_hz != 16_000 {
+            return Err(CoreError::InvalidArgument(
+                "SenseVoice requires 16 kHz mono PCM".into(),
+            ));
         }
-        if !self.model_dir.exists() {
-            return Err(CoreError::AsrFailed(format!(
-                "ONNX model '{}' is not installed in {}",
-                self.model_id,
-                self.model_dir.display()
-            )));
-        }
-        if !self.runtime_dir.join("onnxruntime.dll").is_file() {
-            return Err(CoreError::AsrFailed(format!(
-                "ONNX Runtime DLL not yet downloaded in {}; please download or import the runtime pack",
-                self.runtime_dir.display()
-            )));
-        }
-
-        // Dynamic session initialization point (loads onnxruntime.dll via LoadLibraryW on Windows)
-        self.session_loaded.store(true, Ordering::SeqCst);
-        let ep = self.resolved_execution_provider();
-        Err(CoreError::AsrFailed(format!(
-            "ONNX model '{}' loaded with {} — real weights inference activates once verified model graph is attached",
-            self.model_id,
-            ep.as_str()
-        )))
+        let text = if pcm.is_empty() {
+            String::new()
+        } else {
+            let mut slot = self.session.lock().expect("lock");
+            if slot.is_none() {
+                *slot = Some(self.open_session()?);
+            }
+            slot.as_ref()
+                .expect("session initialized")
+                .transcribe(pcm)?
+        };
+        Ok(AsrTranscriptionOutput {
+            text,
+            engine_id: self.engine_id().to_string(),
+            confidence: None,
+        })
     }
 
     fn unload_if_possible(&self) {
-        if self.session_loaded.swap(false, Ordering::SeqCst) {
-            self.unload_count.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut slot) = self.session.try_lock() {
+            if slot.take().is_some() {
+                self.unload_count.fetch_add(1, Ordering::SeqCst);
+            }
         }
     }
 }
@@ -511,7 +533,12 @@ impl TextPolisher for OnnxTextPolisher {
         &self.model_id
     }
 
-    fn polish(&self, raw_text: &str, mode: PolishMode, domain_terms: &[String]) -> CoreResult<String> {
+    fn polish(
+        &self,
+        raw_text: &str,
+        mode: PolishMode,
+        domain_terms: &[String],
+    ) -> CoreResult<String> {
         if mode == PolishMode::Raw {
             return self.fallback.polish(raw_text, mode, domain_terms);
         }
@@ -541,7 +568,10 @@ mod tests {
         let manifest = WindowsManifestSection::load_embedded();
         assert_eq!(manifest.tiers.len(), 3);
         assert_eq!(manifest.models.len(), 3);
-        assert_eq!(manifest.recommended_tier_for_ram(4).id, "win-starter-zero-download");
+        assert_eq!(
+            manifest.recommended_tier_for_ram(4).id,
+            "win-starter-zero-download"
+        );
         assert_eq!(manifest.recommended_tier_for_ram(8).id, "onnx-light-8gb");
         assert_eq!(manifest.recommended_tier_for_ram(16).id, "onnx-high-16gb");
     }
@@ -562,9 +592,14 @@ mod tests {
         let reg = ModelRegistry::new(tmp.path().join("AppData"), manifest);
 
         // Wrong SHA-256 must fail atomically
-        assert!(reg
-            .import_offline_model_folder("onnx-sensevoice-small-int8", &src_dir, Some("deadbeef"))
-            .is_err());
+        assert!(
+            reg.import_offline_model_folder(
+                "onnx-sensevoice-small-int8",
+                &src_dir,
+                Some("deadbeef")
+            )
+            .is_err()
+        );
         assert!(matches!(
             reg.state_for("onnx-sensevoice-small-int8"),
             ModelInstallState::VerificationFailed { .. }
@@ -572,7 +607,11 @@ mod tests {
 
         // Exact SHA-256 must succeed and import runtime DLLs too
         let installed_dir = reg
-            .import_offline_model_folder("onnx-sensevoice-small-int8", &src_dir, Some(&expected_hash))
+            .import_offline_model_folder(
+                "onnx-sensevoice-small-int8",
+                &src_dir,
+                Some(&expected_hash),
+            )
             .unwrap();
         assert!(installed_dir.join("model.int8.onnx").is_file());
         assert!(reg.is_runtime_installed());
@@ -582,12 +621,9 @@ mod tests {
             ModelInstallState::Installed { .. }
         ));
 
-        let asr = OnnxAsrEngine::new(
-            "onnx-sensevoice-small-int8".into(),
-            installed_dir,
-            reg.runtime_root.clone(),
-            ExecutionProvider::DirectML,
-        );
-        assert_eq!(asr.resolved_execution_provider(), ExecutionProvider::DirectML);
+        let asr = OnnxAsrEngine::new(installed_dir, reg.runtime_root.clone());
+        assert_eq!(asr.resolved_execution_provider(), ExecutionProvider::Cpu);
+        assert!(asr.transcribe(&[100; 4_000], 16_000).is_err());
+        assert!(!asr.is_session_loaded());
     }
 }

@@ -1,7 +1,7 @@
 ## 1. CPU reference
 
 - [x] 1.1 Pin the SenseVoice graph, token table and two public WAVs. Run both fixtures locally with the upstream reference and record expected UTF-8 result hashes.
-- [ ] 1.2 Run the same reference fixtures on `windows-latest` and verify each expected hash. Run `git diff --check` and `make preflight` before publishing the verification branch.
+- [x] 1.2 Run the same reference fixtures on `windows-latest` and verify each expected hash. Run `git diff --check` and `make preflight` before publishing the verification branch. Windows run `52100699965` passed the two-fixture reference and full MVP verification.
 
 ## 2. Application integration
 

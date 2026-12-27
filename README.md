@@ -74,9 +74,11 @@ cargo test --locked --workspace --target x86_64-pc-windows-msvc
 
 #### Windows 开发与验收状态
 
-- **当前 Preview** 已包含 Windows x64 原生客户端、录音流程和本地 MCP。模型导入与校验已有实现，应用仍使用占位识别引擎。ONNX 适配器目前只检查模型和运行库文件，即使导入了模型，预览版也无法把录音转成文字。
-- **没有实体 Windows 设备时**，仍可开发 ONNX Runtime 推理并接入应用。在 Windows CI（`windows-latest`）或 Windows 虚拟机中，可用已知转写内容的人声 WAV 验证 CPU 推理。现有 CI 已覆盖 Windows 构建和自动化测试，真实模型转写测试待补。
-- **待实体 Windows 设备验收** 包括物理麦克风采集、蓝牙耳机切换、不同应用和权限级别下的文字输入，以及从快捷键录音到转写填入文本框的完整流程。当前没有可用的实体 Windows 测试设备，这些验收暂挂。
+- **从源码构建**后，可通过本地 MCP 的 `transcribe_audio_file` 在 Windows x64 上用 SenseVoice Small int8 和 ONNX Runtime 1.20.1 CPU 转写 WAV。推理在本机运行。公开 Preview 按其发布提交提供功能，以发布说明为准。
+- **待实体 Windows 设备验收**包括物理麦克风采集、蓝牙耳机切换、不同应用和权限级别下的文字输入，以及从快捷键录音到文字上屏。实时听写转写仍待接入。
+- **WAV 验证**使用固定版本的公开中英文人声样本，在 Windows CI 上校验转写结果、缺失或损坏资产的处理，以及原生发布包体积。
+
+首次使用时，将 [SenseVoice 固定版本](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07) 的 `model.int8.onnx`、`tokens.txt` 放入 `%LOCALAPPDATA%\VoiceInput\Models\onnx-sensevoice-small-int8\`，并从 [ONNX Runtime 1.20.1 Windows x64 CPU 包](https://github.com/microsoft/onnxruntime/releases/tag/v1.20.1) 中将 `lib\onnxruntime.dll` 放入 `%LOCALAPPDATA%\VoiceInput\Runtime\`。需要系统安装 Microsoft Visual C++ x64 运行库。使用前在应用配置中显式启用 `localMcpEnabled`，启动应用后由本地 MCP 客户端传入 WAV 的 `file_path`。现有 WAV 限制为 10 分钟及 100 MB。
 
 已完成的 Windows 验证和待验收范围见 [Windows MVP 验证报告](docs/windows-mvp-verification-report.md)。
 

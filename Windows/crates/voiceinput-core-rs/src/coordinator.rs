@@ -1,8 +1,8 @@
 use crate::audio::{AudioPreprocessor, AudioRingBuffer, WavSpillWriter};
 use crate::contract::{
     AsrEngine, CoreError, CoreEvent, CorePhase, CoreResult, CoreStateSnapshot, DenoiseMode,
-    DictationContext, DictationRecord, DictationResult, InterruptionReason, PolishMode, SyncAdapter,
-    SyncState,
+    DictationContext, DictationRecord, DictationResult, InterruptionReason, PolishMode,
+    SyncAdapter, SyncState,
 };
 use crate::diagnostics::{DiagnosticsLogger, LogCategory, LogLevel};
 use crate::memory::MemoryBudgetGuard;
@@ -41,6 +41,7 @@ pub struct SessionCoordinator {
     sync_adapter: Arc<dyn SyncAdapter>,
     logger: Arc<DiagnosticsLogger>,
     spill_directory: Option<PathBuf>,
+    file_asr_engine: Option<Arc<dyn AsrEngine>>,
     max_duration_ms: usize,
     warning_threshold_ms: usize,
     min_interruption_recovery_speech_ms: usize,
@@ -83,6 +84,7 @@ impl SessionCoordinator {
             sync_adapter,
             logger,
             spill_directory,
+            file_asr_engine: None,
             max_duration_ms,
             warning_threshold_ms,
             min_interruption_recovery_speech_ms,
@@ -111,6 +113,12 @@ impl SessionCoordinator {
             300,
             1000,
         )
+    }
+
+    /// Selects a dedicated engine for file transcription while keeping live capture independent.
+    pub fn with_file_asr_engine(mut self, engine: Arc<dyn AsrEngine>) -> Self {
+        self.file_asr_engine = Some(engine);
+        self
     }
 
     pub fn add_event_listener(&self, listener: EventListener) {
@@ -176,7 +184,10 @@ impl SessionCoordinator {
     pub fn release_models(&self) {
         let (asr, polisher) = {
             let g = self.state.lock().expect("lock");
-            (g.asr_engine.clone(), g.post_processing.primary_polisher.clone())
+            (
+                g.asr_engine.clone(),
+                g.post_processing.primary_polisher.clone(),
+            )
         };
         asr.unload_if_possible();
         polisher.unload_if_possible();
@@ -256,12 +267,26 @@ impl SessionCoordinator {
             };
 
             let mut meta = BTreeMap::new();
-            meta.insert("target_app".to_string(), effective.target_app_bundle_id.clone());
-            meta.insert("polish_mode".to_string(), effective.polish_mode.as_str().to_string());
-            meta.insert("denoise_mode".to_string(), effective.denoise_mode.as_str().to_string());
+            meta.insert(
+                "target_app".to_string(),
+                effective.target_app_bundle_id.clone(),
+            );
+            meta.insert(
+                "polish_mode".to_string(),
+                effective.polish_mode.as_str().to_string(),
+            );
+            meta.insert(
+                "denoise_mode".to_string(),
+                effective.denoise_mode.as_str().to_string(),
+            );
             meta.insert(
                 "mcp".to_string(),
-                if effective.triggered_by_mcp { "true" } else { "false" }.to_string(),
+                if effective.triggered_by_mcp {
+                    "true"
+                } else {
+                    "false"
+                }
+                .to_string(),
             );
             self.logger.log(
                 LogLevel::Info,
@@ -286,7 +311,8 @@ impl SessionCoordinator {
             if let Some(ref mut ctx) = g.active_context {
                 ctx.polish_mode = mode;
                 if remember_for_current_app && ctx.target_app_bundle_id != "unknown" {
-                    self.history_store.set_polish_mode(mode, &ctx.target_app_bundle_id);
+                    self.history_store
+                        .set_polish_mode(mode, &ctx.target_app_bundle_id);
                 }
             }
             g.snapshot.polish_mode = mode;
@@ -309,7 +335,10 @@ impl SessionCoordinator {
                 CoreEvent::StateChanged {
                     snapshot: g.snapshot.clone(),
                 },
-                CoreEvent::PartialTranscript { session_id: sid, text },
+                CoreEvent::PartialTranscript {
+                    session_id: sid,
+                    text,
+                },
             ]
         };
         self.dispatch_events(evs);
@@ -386,7 +415,8 @@ impl SessionCoordinator {
             });
             evs.push(CoreEvent::AudioMetrics { metrics });
 
-            let hit_cap = append_res.reached_hard_cap || append_res.elapsed_ms >= self.max_duration_ms;
+            let hit_cap =
+                append_res.reached_hard_cap || append_res.elapsed_ms >= self.max_duration_ms;
             if hit_cap {
                 let mut meta = BTreeMap::new();
                 meta.insert("elapsed_ms".to_string(), append_res.elapsed_ms.to_string());
@@ -416,7 +446,10 @@ impl SessionCoordinator {
             }
             let ctx = g.active_context.clone()?;
             let writer = g.active_spill_writer.take();
-            let used_fallback = writer.as_ref().map(|w| w.did_fallback_to_memory()).unwrap_or(false);
+            let used_fallback = writer
+                .as_ref()
+                .map(|w| w.did_fallback_to_memory())
+                .unwrap_or(false);
             let wav_path = writer.and_then(|w| w.finalize());
             (
                 ctx,
@@ -529,7 +562,9 @@ impl SessionCoordinator {
                     duration_ms,
                     engine_id: asr_output.engine_id.clone(),
                     polisher_id: polisher_id.clone(),
-                    audio_file_path: finalized_wav.as_ref().map(|p| p.to_string_lossy().to_string()),
+                    audio_file_path: finalized_wav
+                        .as_ref()
+                        .map(|p| p.to_string_lossy().to_string()),
                     needs_recovery: false,
                 };
 
@@ -577,7 +612,9 @@ impl SessionCoordinator {
                         message: "历史记录写入受限，已改用应急日志暂存".to_string(),
                     });
                 }
-                evs.push(CoreEvent::StateChanged { snapshot: ready_snap });
+                evs.push(CoreEvent::StateChanged {
+                    snapshot: ready_snap,
+                });
                 evs.push(CoreEvent::DictationCompleted {
                     result: result.clone(),
                 });
@@ -625,7 +662,9 @@ impl SessionCoordinator {
                     duration_ms,
                     engine_id: asr_engine.engine_id().to_string(),
                     polisher_id: "pending".to_string(),
-                    audio_file_path: finalized_wav.as_ref().map(|p| p.to_string_lossy().to_string()),
+                    audio_file_path: finalized_wav
+                        .as_ref()
+                        .map(|p| p.to_string_lossy().to_string()),
                     needs_recovery: true,
                 };
                 let _ = self.history_store.save_record(&recovery_record);
@@ -736,7 +775,9 @@ impl SessionCoordinator {
                 duration_ms,
                 engine_id: asr_id,
                 polisher_id: "pending".to_string(),
-                audio_file_path: finalized_wav.as_ref().map(|p| p.to_string_lossy().to_string()),
+                audio_file_path: finalized_wav
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().to_string()),
                 needs_recovery: true,
             };
             let _ = self.history_store.save_record(&recovery);
@@ -878,13 +919,17 @@ impl SessionCoordinator {
     ) -> CoreResult<DictationResult> {
         let (asr_engine, post_processing, default_mode) = {
             let g = self.state.lock().expect("lock");
-            if g.snapshot.phase == CorePhase::Listening || g.snapshot.phase == CorePhase::Polishing {
+            if g.snapshot.phase == CorePhase::Listening || g.snapshot.phase == CorePhase::Polishing
+            {
                 return Err(CoreError::AudioError(
                     "Live dictation is currently active; try again once idle".into(),
                 ));
             }
             (
-                g.asr_engine.clone(),
+                self.file_asr_engine
+                    .as_ref()
+                    .unwrap_or(&g.asr_engine)
+                    .clone(),
                 g.post_processing.clone(),
                 g.snapshot.polish_mode,
             )
@@ -892,7 +937,9 @@ impl SessionCoordinator {
 
         let mut pcm = WavSpillWriter::read_pcm16_16k_mono(path)?;
         if pcm.is_empty() {
-            return Err(CoreError::AudioError("Audio file contains zero PCM samples".into()));
+            return Err(CoreError::AudioError(
+                "Audio file contains zero PCM samples".into(),
+            ));
         }
 
         let prep = AudioPreprocessor::new(SAMPLE_RATE_HZ, 300);
