@@ -1,0 +1,94 @@
+name: VoiceInput Windows MVP Verification
+
+on:
+  push:
+    branches: [main, "feat/windows-*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  windows-verify:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: Windows
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable MSVC toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Windows
+
+      - name: Run full workspace unit & integration test gates (incl. Windows Named Pipe DACL ACL)
+        run: cargo test --workspace -- --nocapture
+
+      - name: Build Release binaries (x86_64-pc-windows-msvc, zero WebView2, zero bundled weights)
+        run: cargo build --release --workspace --target x86_64-pc-windows-msvc
+
+      - name: Enforce Release executable size gate (VoiceInput.exe + voiceinput-mcp.exe <= 10 MB)
+        run: |
+          $targetDir = "target/x86_64-pc-windows-msvc/release"
+          $appExe = Get-Item "$targetDir/VoiceInput.exe"
+          $mcpExe = Get-Item "$targetDir/voiceinput-mcp.exe"
+          $totalBytes = $appExe.Length + $mcpExe.Length
+          $totalMB = [math]::Round($totalBytes / 1MB, 2)
+          $appMB = [math]::Round($appExe.Length / 1MB, 2)
+          $mcpMB = [math]::Round($mcpExe.Length / 1MB, 2)
+          Write-Host "VoiceInput.exe: $appMB MB ($($appExe.Length) bytes)"
+          Write-Host "voiceinput-mcp.exe: $mcpMB MB ($($mcpExe.Length) bytes)"
+          Write-Host "Combined distribution size: $totalMB MB"
+          New-Item -ItemType Directory -Force -Path "../artifacts" | Out-Null
+          @{
+            voiceInputExeBytes = $appExe.Length
+            voiceInputExeMB = $appMB
+            voiceInputMcpExeBytes = $mcpExe.Length
+            voiceInputMcpExeMB = $mcpMB
+            combinedBytes = $totalBytes
+            combinedMB = $totalMB
+            sizeGateLimitMB = 10.0
+            sizeGatePassed = ($totalBytes -le 10485760)
+          } | ConvertTo-Json | Out-File -Encoding utf8 "../artifacts/binary-sizes-windows.json"
+          if ($totalBytes -gt 10485760) {
+            throw "Release binary size gate FAILED: $totalMB MB exceeds 10 MB limit!"
+          }
+
+      - name: Verify zero WebView2 / Electron / .NET import dependencies
+        run: |
+          $targetDir = "target/x86_64-pc-windows-msvc/release"
+          $appBytes = [System.IO.File]::ReadAllText("$targetDir/VoiceInput.exe", [System.Text.Encoding]::ASCII)
+          foreach ($forbidden in @("WebView2Loader.dll", "electron.exe", "mscoree.dll")) {
+            if ($appBytes.Contains($forbidden)) {
+              throw "Forbidden runtime dependency detected in VoiceInput.exe: $forbidden"
+            }
+          }
+          Write-Host "Confirmed zero WebView2 / Electron / .NET dependency in VoiceInput.exe"
+
+      - name: Run Release (-O) 6-gate performance benchmark
+        run: |
+          & "target/x86_64-pc-windows-msvc/release/voiceinput-bench.exe" --output "../artifacts/benchmark-results-windows.json"
+
+      - name: Capture real Windows Direct2D + DirectWrite 2x HiDPI UI screenshots
+        run: |
+          New-Item -ItemType Directory -Force -Path "../artifacts/screenshots" | Out-Null
+          & "target/x86_64-pc-windows-msvc/release/VoiceInput.exe" --render-screenshots "../artifacts/screenshots"
+          Get-ChildItem "../artifacts/screenshots" | Format-Table Name, Length
+
+      - name: Upload Windows MVP verification artifacts (binaries, benchmarks, Direct2D screenshots)
+        uses: actions/upload-artifact@v4
+        with:
+          name: voiceinput-windows-mvp-artifacts
+          path: |
+            artifacts/
+            Windows/target/x86_64-pc-windows-msvc/release/VoiceInput.exe
+            Windows/target/x86_64-pc-windows-msvc/release/voiceinput-mcp.exe
+            Windows/target/x86_64-pc-windows-msvc/release/voiceinput_core_ffi.dll

@@ -1,0 +1,10 @@
+{
+  "sizeGatePassed": true,
+  "voiceInputExeBytes": 2773504,
+  "voiceInputExeMB": 2.65,
+  "voiceInputMcpExeBytes": 186880,
+  "sizeGateLimitMB": 10.0,
+  "combinedBytes": 2960384,
+  "combinedMB": 2.82,
+  "voiceInputMcpExeMB": 0.18
+}

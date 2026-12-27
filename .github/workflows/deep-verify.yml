@@ -1,0 +1,268 @@
+name: Deep Verify & Artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_macos_deep:
+        description: '同时在 macos-26 上运行 macOS 原生 Go/P2P、Release 性能基准与 Safari Xcode 打包验证'
+        type: boolean
+        required: false
+        default: true
+  schedule:
+    # Weekly Sunday 02:00 UTC to keep macOS runner usage minimal while catching upstream toolchain drift
+    - cron: '0 2 * * 0'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deep-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-real-smoke:
+    name: Real Browser E2E (Chromium MV3 <-> Real voiceinput-bridge + Firefox AMO Linter)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: BrowserBridge/go.mod
+          cache: true
+          cache-dependency-path: BrowserBridge/go.sum
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: BrowserExtension/pnpm-lock.yaml
+
+      - name: Build Linux voiceinput-bridge binary
+        working-directory: BrowserBridge
+        run: make build-linux
+
+      - name: Build all 3 MV3 extension bundles and verify contracts
+        working-directory: BrowserExtension
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:all
+          node scripts/verify-contracts.mjs
+
+      - name: Install ephemeral browser verification tools (outside repo)
+        run: |
+          mkdir -p /tmp/ci-browser-tools
+          cd /tmp/ci-browser-tools
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright addons-linter
+          npx playwright install chromium
+          npx playwright install-deps chromium
+
+      - name: Run real Chromium MV3 <-> real voiceinput-bridge E2E smoke test
+        env:
+          CI_TOOLS_DIR: /tmp/ci-browser-tools
+          VOICEINPUT_BRIDGE_BIN: ${{ github.workspace }}/BrowserBridge/dist/linux-amd64/voiceinput-bridge
+        run: node BrowserExtension/scripts/smoke-browser-ext.mjs
+
+      - name: Validate Firefox MV3 bundle with Mozilla addons-linter
+        run: |
+          /tmp/ci-browser-tools/node_modules/.bin/addons-linter \
+            BrowserExtension/dist/firefox-mv3 \
+            --output json \
+            --pretty
+
+  go-bridge-windows:
+    name: Go BrowserBridge (Native Windows Full Regression)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: BrowserBridge/go.mod
+          cache: true
+          cache-dependency-path: BrowserBridge/go.sum
+
+      - name: Run go vet and native Windows race tests
+        working-directory: BrowserBridge
+        shell: pwsh
+        env:
+          GOTELEMETRY: off
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
+  artifacts-bundle:
+    name: Package Extensions, Multi-Platform Bridge & Native Messaging Manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: BrowserBridge/go.mod
+          cache: true
+          cache-dependency-path: BrowserBridge/go.sum
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: BrowserExtension/pnpm-lock.yaml
+
+      - name: Build all 3 MV3 extension bundles and verify contracts
+        working-directory: BrowserExtension
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:all
+          node scripts/verify-contracts.mjs
+
+      - name: Build multi-platform voiceinput-bridge binaries
+        working-directory: BrowserBridge
+        run: make build-darwin build-windows build-linux
+
+      - name: Package distributable archives, Native Messaging manifests & SHA256SUMS
+        run: |
+          mkdir -p /tmp/voiceinput-artifacts
+          (cd BrowserExtension/dist/chrome-mv3 && zip -qr /tmp/voiceinput-artifacts/voiceinput-ext-chrome-edge-mv3.zip .)
+          (cd BrowserExtension/dist/firefox-mv3 && zip -qr /tmp/voiceinput-artifacts/voiceinput-ext-firefox-mv3.zip .)
+          (cd BrowserExtension/dist/safari-mv3 && zip -qr /tmp/voiceinput-artifacts/voiceinput-ext-safari-mv3.zip .)
+          cp BrowserBridge/dist/darwin-arm64/voiceinput-bridge /tmp/voiceinput-artifacts/voiceinput-bridge-darwin-arm64
+          cp BrowserBridge/dist/windows-amd64/voiceinput-bridge.exe /tmp/voiceinput-artifacts/voiceinput-bridge-windows-amd64.exe
+          cp BrowserBridge/dist/windows-arm64/voiceinput-bridge.exe /tmp/voiceinput-artifacts/voiceinput-bridge-windows-arm64.exe
+          cp BrowserBridge/dist/linux-amd64/voiceinput-bridge /tmp/voiceinput-artifacts/voiceinput-bridge-linux-amd64
+          cp BrowserBridge/platform/macos/com.daubert.voiceinput.bridge.chrome.json /tmp/voiceinput-artifacts/native-host-macos-chrome.json
+          cp BrowserBridge/platform/macos/com.voiceinput.browser_bridge.firefox.json /tmp/voiceinput-artifacts/native-host-macos-firefox.json
+          cp BrowserBridge/platform/windows/com.daubert.voiceinput.bridge.chrome.json /tmp/voiceinput-artifacts/native-host-windows-chrome.json
+          cp BrowserBridge/platform/windows/com.voiceinput.browser_bridge.firefox.json /tmp/voiceinput-artifacts/native-host-windows-firefox.json
+          (cd /tmp/voiceinput-artifacts && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Upload bundled artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: voiceinput-dist-bundle
+          path: /tmp/voiceinput-artifacts/
+          retention-days: 14
+          if-no-files-found: error
+
+  macos-deep:
+    name: macOS Deep Verification (Native Go/P2P + Release Perf Tests + Safari Xcode)
+    runs-on: macos-26
+    timeout-minutes: 25
+    if: github.event_name != 'workflow_dispatch' || inputs.run_macos_deep == true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & Swift toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: BrowserBridge/go.mod
+          cache: true
+          cache-dependency-path: BrowserBridge/go.sum
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: BrowserExtension/pnpm-lock.yaml
+
+      - name: Run native macOS BrowserBridge race tests and build darwin-arm64 binary
+        working-directory: BrowserBridge
+        run: |
+          go vet ./...
+          GOTELEMETRY=off go test -race -count=1 ./...
+          make build-darwin
+
+      - name: Install extension dependencies
+        working-directory: BrowserExtension
+        run: pnpm install --frozen-lockfile
+
+      - name: Run 10-case multi-browser P2P suite on native macOS darwin-arm64 (incl. Safari .appex)
+        env:
+          VOICEINPUT_BRIDGE_BIN: ${{ github.workspace }}/BrowserBridge/dist/darwin-arm64/voiceinput-bridge
+        run: |
+          pnpm --dir BrowserExtension exec vitest run \
+            --root ../BrowserBridge/tests/p2p \
+            --environment happy-dom \
+            p2p.test.ts
+
+      - name: Generate Xcode project via XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate --spec project.yml
+
+      - name: Run VoiceInputPerformanceTests (Release, unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project VoiceInput.xcodeproj \
+            -scheme VoiceInput \
+            -configuration Release \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            test | tee /tmp/voiceinput-perf-tests.log
+
+      - name: Upload performance test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-performance-test-log
+          path: /tmp/voiceinput-perf-tests.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Build and verify Safari Web Extension Xcode Release build
+        working-directory: BrowserExtension
+        run: |
+          pnpm build:safari
+          bash scripts/build-safari.sh
+          xcodebuild \
+            -project safari-xcode/VoiceInputSafariExtension/VoiceInputSafariExtension.xcodeproj \
+            -scheme VoiceInputSafariExtension \
+            -configuration Release \
+            -destination 'platform=macOS,arch=arm64' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build

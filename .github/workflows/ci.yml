@@ -1,0 +1,342 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      force_macos:
+        description: '强制运行 macOS Swift 与 Safari Xcode 验证（即使路径未变更）'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Detect Changed Paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      bridge: ${{ steps.filter.outputs.bridge }}
+      swift: ${{ steps.filter.outputs.swift }}
+      safari: ${{ steps.filter.outputs.safari }}
+      ext_shared: ${{ steps.filter.outputs.ext_shared }}
+      harness: ${{ steps.filter.outputs.harness }}
+      windows_app: ${{ steps.filter.outputs.windows_app }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Filter changed paths
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            bridge:
+              - 'BrowserBridge/**'
+            swift:
+              - 'App/**'
+              - 'MCPBridge/**'
+              - 'Packages/**'
+              - 'Resources/**'
+              - 'Tests/**'
+              - 'project.yml'
+            safari:
+              - 'BrowserExtension/src/targets/safari/**'
+              - 'BrowserExtension/scripts/build-safari.sh'
+              - 'BrowserExtension/scripts/build-extension.mjs'
+            ext_shared:
+              - 'BrowserExtension/src/shared/**'
+            harness:
+              - 'scripts/harness/**'
+              - 'Makefile'
+            # Reserved extension hook for upcoming feat/windows-mvp desktop app
+            windows_app:
+              - 'WindowsApp/**'
+              - 'windows/**'
+
+  go-bridge:
+    name: Go BrowserBridge (Linux Race + 4-Platform Build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: BrowserBridge/go.mod
+          cache: true
+          cache-dependency-path: BrowserBridge/go.sum
+
+      - name: Run go vet
+        working-directory: BrowserBridge
+        run: go vet ./...
+
+      - name: Run Go race test suite
+        working-directory: BrowserBridge
+        run: GOTELEMETRY=off go test -race -count=1 ./...
+
+      - name: Cross-compile zero-CGO binaries (darwin/windows/linux)
+        working-directory: BrowserBridge
+        run: make build-darwin build-windows build-linux
+
+      - name: Upload Linux bridge binary for P2P E2E
+        uses: actions/upload-artifact@v4
+        with:
+          name: voiceinput-bridge-linux-amd64
+          path: BrowserBridge/dist/linux-amd64/voiceinput-bridge
+          retention-days: 1
+          if-no-files-found: error
+
+  go-bridge-windows:
+    name: Go BrowserBridge (Native Windows Named Pipe / Job Object Race Tests)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    needs:
+      - changes
+    if: needs.changes.outputs.bridge == 'true' || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: BrowserBridge/go.mod
+          cache: true
+          cache-dependency-path: BrowserBridge/go.sum
+
+      - name: Run go vet on Windows
+        working-directory: BrowserBridge
+        run: go vet ./...
+
+      - name: Run native Windows Go race tests (Named Pipe + lock_windows + Job Object)
+        working-directory: BrowserBridge
+        shell: pwsh
+        env:
+          GOTELEMETRY: off
+        run: go test -race -count=1 ./...
+
+      - name: Build Windows zero-CGO binaries (amd64 + arm64) and verify Windows Native Messaging manifests
+        working-directory: BrowserBridge
+        shell: pwsh
+        run: |
+          $env:CGO_ENABLED = "0"
+          $env:GOTELEMETRY = "off"
+          New-Item -ItemType Directory -Force -Path dist/windows-amd64, dist/windows-arm64 | Out-Null
+          $env:GOOS = "windows"; $env:GOARCH = "amd64"
+          go build -trimpath -ldflags "-s -w" -o dist/windows-amd64/voiceinput-bridge.exe ./cmd/voiceinput-bridge
+          $env:GOOS = "windows"; $env:GOARCH = "arm64"
+          go build -trimpath -ldflags "-s -w" -o dist/windows-arm64/voiceinput-bridge.exe ./cmd/voiceinput-bridge
+          foreach ($f in @("platform/windows/com.daubert.voiceinput.bridge.chrome.json", "platform/windows/com.voiceinput.browser_bridge.firefox.json")) {
+            $json = Get-Content -Raw $f | ConvertFrom-Json
+            if ($json.name -ne "com.voiceinput.browser_bridge") {
+              throw "Invalid Native Messaging host name in ${f}: $($json.name)"
+            }
+          }
+
+  browser-extension:
+    name: BrowserExtension (Chrome/Edge + Safari + Firefox MV3 + Contracts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: BrowserExtension/pnpm-lock.yaml
+
+      - name: Install extension dependencies
+        working-directory: BrowserExtension
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint with Biome (advisory until legacy baseline is formatted)
+        working-directory: BrowserExtension
+        continue-on-error: true
+        run: pnpm lint
+
+      - name: TypeScript typecheck
+        working-directory: BrowserExtension
+        run: pnpm typecheck
+
+      - name: Run Vitest suite (unit + DOM + UI + loopback E2E)
+        working-directory: BrowserExtension
+        run: pnpm test
+
+      - name: Build all 3 MV3 targets (Chrome/Edge, Safari, Firefox)
+        working-directory: BrowserExtension
+        run: pnpm build:all
+
+      - name: Verify 3-browser MV3 bundles and 4 cross-platform Native Messaging contracts
+        working-directory: BrowserExtension
+        run: node scripts/verify-contracts.mjs
+
+  p2p-e2e:
+    name: Real 10-Case Multi-Browser P2P E2E (Go Bridge <-> Chrome/Safari/Firefox)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs:
+      - go-bridge
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Linux voiceinput-bridge binary
+        uses: actions/download-artifact@v4
+        with:
+          name: voiceinput-bridge-linux-amd64
+          path: BrowserBridge/dist/linux-amd64
+
+      - name: Mark bridge binary executable
+        run: chmod +x BrowserBridge/dist/linux-amd64/voiceinput-bridge
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: BrowserExtension/pnpm-lock.yaml
+
+      - name: Install extension dependencies
+        working-directory: BrowserExtension
+        run: pnpm install --frozen-lockfile
+
+      - name: Run 10-case multi-browser real loopback P2P suite on Linux
+        env:
+          VOICEINPUT_BRIDGE_BIN: ${{ github.workspace }}/BrowserBridge/dist/linux-amd64/voiceinput-bridge
+        run: |
+          pnpm --dir BrowserExtension exec vitest run \
+            --root ../BrowserBridge/tests/p2p \
+            --environment happy-dom \
+            p2p.test.ts
+
+  harness-check:
+    name: Monorepo Harness Self-Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs:
+      - changes
+    if: needs.changes.outputs.harness == 'true' || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Run harness automated verification
+        run: node scripts/harness/test-harness.mjs
+
+  macos-swift:
+    name: macOS Swift (VoiceInputCore Tests + Unsigned App Build)
+    runs-on: macos-26
+    timeout-minutes: 20
+    needs:
+      - changes
+    if: needs.changes.outputs.swift == 'true' || (github.event_name == 'workflow_dispatch' && inputs.force_macos == true)
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & Swift toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Run VoiceInputCore SwiftPM test suite
+        run: swift test --package-path Packages/VoiceInputCore
+
+      - name: Generate Xcode project via XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate --spec project.yml
+
+      - name: Build VoiceInput + voiceinput-mcp (unsigned CI check)
+        run: |
+          xcodebuild \
+            -project VoiceInput.xcodeproj \
+            -scheme VoiceInput \
+            -configuration Debug \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+  safari-xcode:
+    name: macOS Safari Web Extension (Xcode Converter + Unsigned Build)
+    runs-on: macos-26
+    timeout-minutes: 15
+    needs:
+      - changes
+    if: >-
+      needs.changes.outputs.safari == 'true' ||
+      (github.event_name == 'push' && needs.changes.outputs.ext_shared == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.force_macos == true)
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: BrowserExtension/pnpm-lock.yaml
+
+      - name: Build Safari MV3 bundle
+        working-directory: BrowserExtension
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:safari
+
+      - name: Convert and build Safari Web Extension Xcode project (unsigned)
+        working-directory: BrowserExtension
+        run: |
+          bash scripts/build-safari.sh
+          xcodebuild \
+            -project safari-xcode/VoiceInputSafariExtension/VoiceInputSafariExtension.xcodeproj \
+            -scheme VoiceInputSafariExtension \
+            -configuration Debug \
+            -destination 'platform=macOS,arch=arm64' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build

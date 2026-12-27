@@ -5,7 +5,6 @@ package lifecycle
 import (
 	"errors"
 	"os/exec"
-	"runtime"
 	"syscall"
 	"time"
 
@@ -104,14 +103,4 @@ func killOrphanProcessGroupPlatform(pgid int, expectedStartUnix int64) bool {
 	}
 	_ = unix.Kill(-pgid, unix.SIGKILL)
 	return true
-}
-
-func processStartTimeUnix(pid int) int64 {
-	if runtime.GOOS == "darwin" {
-		kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
-		if err == nil && kp != nil {
-			return kp.Proc.P_starttime.Sec
-		}
-	}
-	return 0
 }

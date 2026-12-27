@@ -2,8 +2,10 @@ package control
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -74,12 +76,20 @@ func (f *fakeHandler) Shutdown(_ context.Context, reason string) error {
 }
 
 func TestControlServerAndClientRPC(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "vib-ctrl-*")
-	if err != nil {
-		t.Fatal(err)
+	var dir string
+	var sock string
+	if runtime.GOOS == "windows" {
+		dir = t.TempDir()
+		sock = fmt.Sprintf(`\\.\pipe\vib-ctrl-test-%d`, time.Now().UnixNano())
+	} else {
+		var err error
+		dir, err = os.MkdirTemp("/tmp", "vib-ctrl-*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(dir) })
+		sock = filepath.Join(dir, "daemon.sock")
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "daemon.sock")
 	logger := logging.NewRedactedLogger(logging.Options{Dir: filepath.Join(dir, "logs")})
 	defer logger.Close()
 

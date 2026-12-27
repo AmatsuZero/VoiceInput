@@ -1,0 +1,14 @@
+[package]
+name = "voiceinput-core-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "C-ABI bridge over voiceinput-core-rs for future Android (JNI/NDK) and Linux shells"
+
+[lib]
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[dependencies]
+voiceinput-core-rs = { path = "../voiceinput-core-rs" }
+serde_json.workspace = true
+uuid.workspace = true

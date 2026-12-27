@@ -8,9 +8,7 @@
       "id": "browser-extension@voiceinput.app",
       "strict_min_version": "140.0",
       "data_collection_permissions": {
-        "required": [
-          "none"
-        ]
+        "required": ["none"]
       }
     }
   },
@@ -20,17 +18,8 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "permissions": [
-    "tabs",
-    "activeTab",
-    "scripting",
-    "storage",
-    "nativeMessaging"
-  ],
-  "host_permissions": [
-    "http://*/*",
-    "https://*/*"
-  ],
+  "permissions": ["tabs", "activeTab", "scripting", "storage", "nativeMessaging"],
+  "host_permissions": ["<all_urls>"],
   "action": {
     "default_title": "打开 / 收起 VoiceInput 助手侧边栏",
     "default_icon": {
@@ -48,19 +37,12 @@
     "open_at_install": false
   },
   "background": {
-    "scripts": [
-      "background.js"
-    ]
+    "scripts": ["background.js"]
   },
   "content_scripts": [
     {
-      "matches": [
-        "http://*/*",
-        "https://*/*"
-      ],
-      "js": [
-        "content.js"
-      ],
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
       "run_at": "document_idle"
     }
   ]

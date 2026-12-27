@@ -45,13 +45,8 @@ export const PANEL_CSS = `
   width: 22px;
   height: 22px;
   border-radius: 6px;
-  background: linear-gradient(135deg, #2563eb, #4f46e5);
-  color: #ffffff;
-  font-weight: 700;
-  font-size: 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
+  object-fit: cover;
   flex-shrink: 0;
 }
 
