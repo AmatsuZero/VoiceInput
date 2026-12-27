@@ -1,0 +1,1 @@
+../../.agents/rules/20-typescript-extension.md

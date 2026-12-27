@@ -1,0 +1,68 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  VoiceInput is a multi-language, cross-platform monorepo:
+  - macOS native desktop app & local MCP: Swift 6.0 + C (App/, MCPBridge/, Packages/VoiceInputCore, Xcode 27.3)
+  - Browser automation extension: TypeScript 5.8 + React 19 + MV3 (BrowserExtension/, pnpm + Biome + Vitest)
+  - Cross-platform browser bridge: Go 1.26 zero-CGO (BrowserBridge/, darwin/arm64 + windows/amd64 + windows/arm64)
+  - Windows native client & low-level modules: Rust + C/C++ (Cargo/CMake)
+
+  Hard engineering constraints:
+  - Local-first privacy: zero plaintext logging of raw transcripts, audio buffers, pairing tokens, API keys, or secrets across all languages.
+  - Isolated worktree development (.worktrees/<name>): never commit features directly on main.
+  - Multi-worktree build isolation: macOS/Xcode 27 uses per-worktree DerivedData + shared CAS cache; Rust uses per-worktree target/ (optional sccache); C/C++ uses local cmake-build-*/.
+  - Canonical team rules live in AGENTS.md and .agents/rules/*.md.
+
+rules:
+  proposal:
+    - Explicitly list every affected monorepo module scope (app, core, mcp, extension, bridge, win, harness, spec, benchmark).
+    - Clearly distinguish in-scope high-risk changes (signing, permissions, dependencies, wire protocols, security/approval policies) from non-goals so Team Mode review knows which high-risk changes are pre-approved.
+  design:
+    - Document cross-platform impact (macOS vs Windows) and cross-module protocol contracts whenever more than one stack is touched.
+  tasks:
+    - Include exact per-language lint, format, build, and test verification commands for every task group.
+
+operations:
+  apply:
+    guidance:
+      - Confirm work is running inside a dedicated non-main worktree before modifying source files.
+      - On macOS, ensure ./scripts/harness/xcode-worktree-setup.sh has run and pass -derivedDataPath "$WORKTREE_ROOT/DerivedData" on every xcodebuild invocation.
+      - Run affected module checks before closing each task group.
+  archive:
+    guidance:
+      - Ensure ./scripts/harness/mr-preflight.sh reports zero blockers before archiving.
+      - Summarize archived spec updates and remind the developer to clean up merged worktrees.
+
+lifecycle:
+  actions:
+    worktree-preflight:
+      title: Worktree & Parallel Build Cache Preflight
+      description: Verify non-main worktree and OS-aware build isolation before applying changes
+      instructions: |
+        Verify the current branch is not main (develop inside .worktrees/<name>).
+        If Swift/Xcode files are in scope and the host OS is macOS, ensure ./scripts/harness/xcode-worktree-setup.sh has been executed.
+    team-mode-review-loop:
+      title: Team Mode Auto-Loop (Preflight + MR Review + Simplify)
+      description: Run deterministic mr-preflight, team-mr-reviewer, auto-fix low-risk / pause unauthorized high-risk, and team-simplify
+      instructions: |
+        Execute the Team Mode post-implementation auto-loop:
+        1. Run ./scripts/harness/mr-preflight.sh --format text to gather deterministic privacy, lint, high-risk path, and test-map findings.
+        2. Invoke the team-mr-reviewer skill (prefer an independent subagent where supported).
+        3. If unauthorized [HIGH-RISK: PAUSE] findings exist (beyond approved OpenSpec scope or newly surfaced risks), stop immediately and report to the user.
+        4. Automatically fix all low-risk [AUTO-FIX: BLOCKER | MAJOR] findings, then run the team-simplify skill strictly on modified files and re-run affected module tests (hard cap: 2 rounds).
+    worktree-cleanup-reminder:
+      title: Post-Merge Worktree Cleanup Reminder
+      description: Remind to reclaim disk space from merged worktrees and build caches
+      instructions: |
+        After merging to main, preview or clean merged worktrees and build caches with ./scripts/harness/worktree-cleanup.sh --dry-run (or --apply).
+  triggers:
+    - on: change.apply.before
+      action: worktree-preflight
+      mode: auto
+    - on: change.apply.completed
+      action: team-mode-review-loop
+      mode: auto
+    - on: change.archive.completed
+      action: worktree-cleanup-reminder
+      mode: suggest
