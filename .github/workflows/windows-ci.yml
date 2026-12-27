@@ -29,6 +29,11 @@ jobs:
         with:
           workspaces: Windows
 
+      - name: Verify the pinned SenseVoice CPU reference fixtures
+        if: github.ref == 'refs/heads/feat/windows-onnx-asr'
+        timeout-minutes: 10
+        run: ../scripts/harness/windows-sensevoice-reference.ps1
+
       - name: Run full workspace unit & integration test gates (incl. Windows Named Pipe DACL ACL)
         run: cargo test --workspace -- --nocapture
 
