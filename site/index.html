@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoiceInput — 100% 本地离线的跨平台语音输入与浏览器控页助手</title>
+  <meta
+    name="description"
+    content="VoiceInput 是一款支持 macOS 与 Windows 的 100% 本地端侧语音输入与全主流浏览器控页助手。一键唤起开口成文、口语自动去口癖润色、支持所有主流浏览器本地 Agent 控页、端侧多人声纹分离与粤语/多地方言识别，原始语音 0 Bytes 上云。"
+  />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="VoiceInput — 100% 本地离线的跨平台语音输入与浏览器控页助手" />
+  <meta
+    property="og:description"
+    content="支持 macOS & Windows · 支持所有主流浏览器 · 4.5 MB 原生客户端 · 原始音频永不上云。"
+  />
+  <meta
+    property="og:image"
+    content="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/posters/poster_website_16x9.jpg"
+  />
+  <meta property="og:url" content="https://amatsuzero.github.io/VoiceInput/" />
+  <link rel="icon" type="image/png" href="./assets/icon-128.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Sticky Navigation -->
+  <header class="site-header" id="top">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="VoiceInput 首页">
+        <img class="brand-icon" src="./assets/icon-128.png" alt="VoiceInput Logo" width="32" height="32" />
+        <span class="brand-name">VoiceInput</span>
+        <span class="brand-tag">100% 本地离线</span>
+      </a>
+
+      <nav class="main-nav" aria-label="主导航">
+        <a href="#videos">宣传视频</a>
+        <a href="#features">核心能力</a>
+        <a href="#gallery">真实界面</a>
+        <a href="#benchmarks">实测性能</a>
+        <a href="#privacy">隐私架构</a>
+      </nav>
+
+      <div class="header-actions">
+        <a
+          class="btn btn-ghost"
+          href="https://github.com/AmatsuZero/VoiceInput"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M12 2C6.48 2 2 6.59 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.72-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.25C22 6.59 17.52 2 12 2Z"
+            />
+          </svg>
+          <span>GitHub 源码</span>
+        </a>
+        <a class="btn btn-primary" href="#videos">观看演示</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container hero-inner">
+        <div class="status-pill">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span>支持 macOS &amp; Windows · 支持所有主流浏览器 · 断网与内网同样流畅</span>
+        </div>
+
+        <h1 class="hero-title">
+          按下快捷键，<span class="accent-text">开口即成文</span>，<br class="br-desktop" />
+          更能用语音直接操控网页。
+        </h1>
+
+        <p class="hero-subtitle">
+          VoiceInput 是专为桌面效率打造的 <strong>100% 本机端侧语音助手</strong>。全局快捷键一键唤起、口语自动去口癖润色落位、支持 Chrome / Edge / Safari 等所有主流浏览器本地 Agent 控页，并内置多人会议声纹分离与粤语等多地方言精准转写——原始音频全程零上传。
+        </p>
+
+        <!-- Interactive Dual-Platform Hotkey Switcher -->
+        <div class="hotkey-bar" role="group" aria-label="跨平台默认快捷键演示">
+          <div class="hotkey-toggle">
+            <button type="button" class="hotkey-os-btn is-active" data-os="macos">macOS</button>
+            <button type="button" class="hotkey-os-btn" data-os="windows">Windows</button>
+          </div>
+          <div class="hotkey-display">
+            <kbd id="hotkey-kbd">⌥ Space</kbd>
+            <span id="hotkey-desc">在 Mac 任意输入框按住说话，松开即完成润色落位（支持自定义）</span>
+          </div>
+        </div>
+
+        <div class="hero-cta-row">
+          <a class="btn btn-primary btn-lg" href="#videos">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <polygon fill="currentColor" points="6,4 20,12 6,20" />
+            </svg>
+            <span>观看完整宣传片（73s）</span>
+          </a>
+          <a
+            class="btn btn-secondary btn-lg"
+            href="https://github.com/AmatsuZero/VoiceInput"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>查看开源仓库与文档</span>
+          </a>
+        </div>
+
+        <!-- Quick Verified Highlights Strip -->
+        <div class="hero-metrics" aria-label="核心实测亮点">
+          <div class="metric-chip">
+            <span class="metric-val">0 Bytes</span>
+            <span class="metric-lbl">音频云端上传</span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-val">4.5 MB</span>
+            <span class="metric-lbl">原生 Release 应用包</span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-val">69.8 MB</span>
+            <span class="metric-lbl">常驻内存 · 比 Electron 低 78%</span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-val">0.066 ms</span>
+            <span class="metric-lbl">本地 0600 MCP 往返 P50</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4-Video Interactive Cinema Hub (Dark Obsidian Stage) -->
+    <section class="section section-dark" id="videos">
+      <div class="container">
+        <div class="section-head section-head-dark">
+          <span class="eyebrow">官方宣传片矩阵 · jsDelivr 全球 CDN 流畅播放</span>
+          <h2>一套同源视觉，覆盖官网、商店与竖屏投放</h2>
+          <p>
+            点击下方频道即可切换播放 4 支简体中文宣传成片（H.264 1080p + AAC 48 kHz），支持原速拖动进度条、全屏观看及 CDN 原片直链下载。
+          </p>
+        </div>
+
+        <!-- Video Channel Switcher Tabs -->
+        <div class="video-tabs" role="tablist" aria-label="宣传片版本切换">
+          <button
+            type="button"
+            class="video-tab is-active"
+            role="tab"
+            aria-selected="true"
+            data-video="website"
+          >
+            <span class="tab-title">官网完整宣传片</span>
+            <span class="tab-meta">16:9 · 73s · macOS &amp; Windows</span>
+          </button>
+          <button
+            type="button"
+            class="video-tab"
+            role="tab"
+            aria-selected="false"
+            data-video="macos"
+          >
+            <span class="tab-title">Mac App Store 预览片</span>
+            <span class="tab-meta">16:9 · 29s · 纯 macOS + Safari</span>
+          </button>
+          <button
+            type="button"
+            class="video-tab"
+            role="tab"
+            aria-selected="false"
+            data-video="windows"
+          >
+            <span class="tab-title">Windows 11 预览片</span>
+            <span class="tab-meta">16:9 · 31s · Ctrl + Win 原生视觉</span>
+          </button>
+          <button
+            type="button"
+            class="video-tab"
+            role="tab"
+            aria-selected="false"
+            data-video="vertical"
+          >
+            <span class="tab-title">抖音 / 短视频竖屏版</span>
+            <span class="tab-meta">9:16 · 47s · 手机竖屏安全区</span>
+          </button>
+        </div>
+
+        <!-- Cinema Stage -->
+        <div class="cinema-shell" id="cinema-shell" data-aspect="landscape">
+          <div class="player-column">
+            <div class="player-frame" id="player-frame">
+              <video
+                id="main-video"
+                controls
+                playsinline
+                preload="metadata"
+                poster="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/posters/poster_website_16x9.jpg"
+              >
+                <source
+                  id="main-video-source"
+                  src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/videos/VoiceInput_Website_Promo_16x9_zh.mp4"
+                  type="video/mp4"
+                />
+                当前浏览器不支持 HTML5 视频播放，请点击右侧下载按钮查看原片。
+              </video>
+              <button
+                type="button"
+                class="play-overlay"
+                id="play-overlay"
+                aria-label="播放当前宣传片"
+              >
+                <span class="play-circle">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <polygon fill="currentColor" points="8,5 20,12 8,19" />
+                  </svg>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <aside class="video-info-panel">
+            <div class="video-badge-row">
+              <span class="spec-badge" id="video-spec-ratio">1920×1080 · 16:9</span>
+              <span class="spec-badge" id="video-spec-duration">73.05 秒</span>
+              <span class="spec-badge" id="video-spec-size">4.8 MB · -15.0 LUFS</span>
+            </div>
+
+            <h3 class="video-info-title" id="video-info-title">官网跨平台完整宣传片</h3>
+            <p class="video-info-desc" id="video-info-desc">
+              采用中性跨平台视觉（支持 macOS 与 Windows），系统展示一键唤起全局听写、口语自动去口癖润色、支持所有主流浏览器的本地 Agent 控页与高风险逐次确认、多人会议实时声纹分离、粤语及多地方言精准转写与 100% 离线隐私闭环。
+            </p>
+
+            <div class="video-chapters">
+              <div class="chapters-label">核心画面亮点</div>
+              <ul id="video-highlights">
+                <li>双平台热键 ⌥ Space / Ctrl + Win 毫秒级唤起</li>
+                <li>真实语音演示口语去口癖与书面整理落位</li>
+                <li>所有主流浏览器语音控页 + 6 道安全门禁逐次确认</li>
+                <li>端侧声纹分离（说话人 A/B）与粤语转标准书面中文</li>
+              </ul>
+            </div>
+
+            <div class="video-actions">
+              <a
+                class="btn btn-primary"
+                id="video-download-btn"
+                href="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/videos/VoiceInput_Website_Promo_16x9_zh.mp4"
+                target="_blank"
+                rel="noopener noreferrer"
+                download
+              >
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"
+                  />
+                </svg>
+                <span>下载 MP4 原片</span>
+              </a>
+              <button type="button" class="btn btn-outline-light" id="copy-video-url-btn">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.8" />
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+                  />
+                </svg>
+                <span>复制 CDN 链接</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Capabilities Bento -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">核心能力</span>
+          <h2>不止是语音转文字，更是懂隐私的桌面语音中枢</h2>
+          <p>
+            从日常文档撰写、会议纪要整理到跨浏览器自然语言任务执行，全部在你的本机端侧闭环完成。
+          </p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card bento-wide reveal">
+            <div class="card-icon card-icon-blue" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Zm7 10a7 7 0 0 1-14 0m7 7v3m-4 0h8"
+                />
+              </svg>
+            </div>
+            <div class="card-meta">全局跨应用听写 · 亚毫秒后处理</div>
+            <h3>按下即说，自动去口癖并直入任意光标</h3>
+            <p>
+              无论是飞书、微信、邮件、办公文档还是代码编辑器，按住 <code>⌥ Space</code>（macOS）或 <code>Ctrl + Win</code>（Windows，均可自定义），纯 C 环境降噪自动过滤键盘敲击与空调底噪，中英混排自动去口癖、个人专业词库 100% 命中，松手即落位标准书面正文。
+            </p>
+            <div class="pill-row">
+              <span class="soft-pill">原样转写</span>
+              <span class="soft-pill">轻度去口癖</span>
+              <span class="soft-pill">书面整理</span>
+              <span class="soft-pill">个人词库 100% 命中</span>
+            </div>
+          </article>
+
+          <article class="bento-card bento-wide reveal">
+            <div class="card-icon card-icon-indigo" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+                <path fill="none" stroke="currentColor" stroke-width="1.8" d="M3 9h18M15 9v11" />
+              </svg>
+            </div>
+            <div class="card-meta">支持所有主流浏览器 · 本地 MCP 桥接</div>
+            <h3>动口操控真实标签页，高风险操作逐次审批</h3>
+            <p>
+              配套浏览器扩展全面支持 Chrome、Edge、Safari 等所有主流浏览器（Chrome / Edge 原生侧边栏 + Safari 零挤压 Shadow DOM 悬浮抽屉）。通过本机单实例 MCP 通道调度 Claude Code / Codex 直接在真实登录态标签页执行多步检索与提取，遇到支付、外发或表单提交强制暂停等待你确认。
+            </p>
+            <div class="pill-row">
+              <span class="soft-pill">Chrome / Edge 侧边栏</span>
+              <span class="soft-pill">Safari 悬浮抽屉</span>
+              <span class="soft-pill">6 道高风险门禁</span>
+              <span class="soft-pill">Mode A 标签页隔离</span>
+            </div>
+          </article>
+
+          <article class="bento-card reveal">
+            <div class="card-icon card-icon-emerald" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m18 0v-2a4 4 0 0 0-3-3.87M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-7.87a4 4 0 0 1 0 7.74"
+                />
+              </svg>
+            </div>
+            <div class="card-meta">端侧声纹分离</div>
+            <h3>多人会议自动区分说话人</h3>
+            <p>
+              本机端侧声纹分离引擎实时识别并标记「说话人 A / 说话人 B」，会议纪要自动分段归属发言人，机密讨论无需离开公司内网。
+            </p>
+          </article>
+
+          <article class="bento-card reveal">
+            <div class="card-icon card-icon-teal" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 0 1 6.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129"
+                />
+              </svg>
+            </div>
+            <div class="card-meta">多地方言识别</div>
+            <h3>听懂粤语与多地乡音，输出标准中文</h3>
+            <p>
+              内置多地方言识别能力，自然说出粤语、四川话、东北话、吴语或闽南语，端侧即时转写为准确流畅的标准书面中文。
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Real 2x Retina Product Gallery -->
+    <section class="section section-tinted" id="gallery">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">真实 2× Retina 产品截图</span>
+          <h2>主干实机界面一览，所见即所得</h2>
+          <p>
+            以下截图全部采自 VoiceInput 桌面客户端与跨浏览器扩展真实工程构建，点击任意卡片即可全屏放大检视细节。
+          </p>
+        </div>
+
+        <div class="filter-bar" role="tablist" aria-label="界面截图分类筛选">
+          <button type="button" class="filter-btn is-active" data-filter="all">全部界面（9）</button>
+          <button type="button" class="filter-btn" data-filter="desktop">桌面客户端（3）</button>
+          <button type="button" class="filter-btn" data-filter="extension">主流浏览器扩展（3）</button>
+          <button type="button" class="filter-btn" data-filter="settings">模型与安全设置（3）</button>
+        </div>
+
+        <div class="gallery-grid" id="gallery-grid">
+          <figure class="gallery-card reveal" data-category="desktop">
+            <button
+              type="button"
+              class="gallery-trigger"
+              data-src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/01-dynamic-island-states.png"
+              data-title="悬浮灵动岛多状态反馈"
+              data-desc="覆盖实时聆听波形、端侧润色中、成功落位与异常提示全状态，零打断当前工作焦点的轻量化交互反馈。"
+            >
+              <img
+                src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/01-dynamic-island-states.png"
+                alt="VoiceInput 悬浮灵动岛状态机真实截图"
+                loading="lazy"
+              />
+            </button>
+            <figcaption>
+              <strong>悬浮灵动岛实时状态机</strong>
+              <span>聆听、润色、落位全状态清晰反馈，不抢占输入焦点</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-card reveal" data-category="extension">
+            <button
+              type="button"
+              class="gallery-trigger"
+              data-src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/ext-01-chrome-sidepanel.png"
+              data-title="Chrome / Edge 原生侧边栏本地 Agent 控页"
+              data-desc="一句话语音驱动本地 Agent 在真实标签页执行搜索、排序与目标定位，实时展示底层 MCP 调用明细并支持一键停止。"
+            >
+              <img
+                src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/ext-01-chrome-sidepanel.png"
+                alt="Chrome 原生侧边栏语音控页真实截图"
+                loading="lazy"
+              />
+            </button>
+            <figcaption>
+              <strong>Chrome / Edge 原生侧边栏控页</strong>
+              <span>一句话驱动本地 Agent 在真实标签页完成多步任务</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-card reveal" data-category="extension">
+            <button
+              type="button"
+              class="gallery-trigger"
+              data-src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/ext-02-safari-overlay.png"
+              data-title="Safari 零挤压右侧 Shadow DOM 悬浮抽屉"
+              data-desc="一套代码同时适配主流浏览器，Safari 端提供可拖拽调宽的 Shadow DOM 悬浮抽屉与语音识别 2 秒可取消自动发送。"
+            >
+              <img
+                src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/ext-02-safari-overlay.png"
+                alt="Safari 右侧悬浮抽屉真实截图"
+                loading="lazy"
+              />
+            </button>
+            <figcaption>
+              <strong>Safari 零挤压悬浮抽屉</strong>
+              <span>Shadow DOM 样式隔离 + 语音指令 2 秒可取消发送</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-card reveal" data-category="extension">
+            <button
+              type="button"
+              class="gallery-trigger"
+              data-src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/ext-03-safety-approval.png"
+              data-title="6 道安全门禁：高风险审批与人机验证人工接管"
+              data-desc="遇到外发消息、表单提交、支付或人机验证时自动暂停，明确展示目标域名与操作内容，必须由用户逐次点击批准或亲自接管。"
+            >
+              <img
+                src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/ext-03-safety-approval.png"
+                alt="浏览器高风险审批与人工接管安全门禁截图"
+                loading="lazy"
+              />
+            </button>
+            <figcaption>
+              <strong>6 道高风险审批与人工接管门禁</strong>
+              <span>涉及外发、提交、支付或验证时自动暂停，绝不越权执行</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-card reveal" data-category="desktop">
+            <button
+              type="button"
+              class="gallery-trigger"
+              data-src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/02-tray-popover.png"
+              data-title="菜单栏 / 系统托盘轻盈弹窗"
+              data-desc="快速切换麦克风、选择三档润色预设（原样 / 轻度 / 书面）并一键复制仅存本机的最近听写记录。"
+            >
+              <img
+                src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/02-tray-popover.png"
+                alt="VoiceInput 托盘弹窗面板真实截图"
+                loading="lazy"
+              />
+            </button>
+            <figcaption>
+              <strong>系统托盘轻盈主面板</strong>
+              <span>三档润色预设、麦克风切换与仅存本机的历史记录</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-card reveal" data-category="desktop">
+            <button
+              type="button"
+              class="gallery-trigger"
+              data-src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/04-settings-hotkeys.png"
+              data-title="自定义全局热键与触发方式"
+              data-desc="支持自由录键自定义快捷键，并在长按松手输入（Push-to-Talk）与单击切换模式之间随心切换。"
+            >
+              <img
+                src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/04-settings-hotkeys.png"
+                alt="VoiceInput 自定义快捷键与触发方式设置截图"
+                loading="lazy"
+              />
+            </button>
+            <figcaption>
+              <strong>全局热键与触发模式自定义</strong>
+              <span>自由录键无冲突，支持长按松手与切换双模式</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-card reveal" data-category="settings">
+            <button
+              type="button"
+              class="gallery-trigger"
+              data-src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/06-settings-models-memory.png"
+              data-title="端侧模型管理与内存高压自动卸载策略"
+              data-desc="自由管理本地离线语音模型包，并在系统内存吃紧时自动卸载大权重并无感降级规则润色，兼顾速度与续航。"
+            >
+              <img
+                src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/06-settings-models-memory.png"
+                alt="VoiceInput 本地模型与内存策略设置截图"
+                loading="lazy"
+              />
+            </button>
+            <figcaption>
+              <strong>本地模型包与内存高压保护</strong>
+              <span>支持离线模型管理，内存吃紧自动卸载权重零丢包</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-card reveal" data-category="settings">
+            <button
+              type="button"
+              class="gallery-trigger"
+              data-src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/07-settings-permissions-mcp.png"
+              data-title="权限引导与本机 0600 Unix Socket MCP 桥接"
+              data-desc="细粒度系统权限自检与仅限本机当前用户可读写的 0600 MCP 通信端点，安全连接 Claude Code / Codex。"
+            >
+              <img
+                src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/07-settings-permissions-mcp.png"
+                alt="VoiceInput 权限与本地 MCP 服务配置截图"
+                loading="lazy"
+              />
+            </button>
+            <figcaption>
+              <strong>系统权限自检与本地 MCP 服务</strong>
+              <span>仅限本机 0600 Unix Socket 通信，拒绝公网端口暴露</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-card reveal" data-category="settings">
+            <button
+              type="button"
+              class="gallery-trigger"
+              data-src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/ext-04-settings.png"
+              data-title="浏览器扩展隐私边界与安全免责配置"
+              data-desc="清晰透明展示本地通道状态、自动发送倒计时与高风险站点拦截策略，让每次自动化执行尽在掌控。"
+            >
+              <img
+                src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/ext-04-settings.png"
+                alt="浏览器扩展设置与隐私免责面板真实截图"
+                loading="lazy"
+              />
+            </button>
+            <figcaption>
+              <strong>浏览器扩展设置与隐私边界</strong>
+              <span>透明控制语音倒计时、本地通道与风险拦截策略</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Verified Performance Benchmarks -->
+    <section class="section" id="benchmarks">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">Xcode XCTest Release (-O) 实测验证</span>
+          <h2>原生轻盈，把每一毫秒都省给你的思考</h2>
+          <p>
+            以下数据全部采集自本地 Release <code>(-O)</code> 自动化性能基准测试套件（Apple M5 Pro · 48 GB · macOS 27.3.1），所有测试源码均开源可一键复现。
+          </p>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card reveal">
+            <div class="kpi-value">4.5 <span class="kpi-unit">MB</span></div>
+            <div class="kpi-title">原生 Release 安装包</div>
+            <p class="kpi-note">主程序 3.4 MB + 内置 MCP 桥接 1.1 MB，拒绝臃肿封装</p>
+          </div>
+          <div class="kpi-card reveal">
+            <div class="kpi-value">69.8 <span class="kpi-unit">MB</span></div>
+            <div class="kpi-title">原生 UI 常驻内存</div>
+            <p class="kpi-note">相比常见 Electron 客户端（250–400 MB）减少约 78%</p>
+          </div>
+          <div class="kpi-card reveal">
+            <div class="kpi-value">18,193<span class="kpi-unit">×</span></div>
+            <div class="kpi-title">纯 C 降噪 + VAD 实时速率</div>
+            <p class="kpi-note">60 秒连续音频仅需 3.30 ms，100% 拦截 5 类环境纯噪</p>
+          </div>
+          <div class="kpi-card reveal">
+            <div class="kpi-value">50 / 50</div>
+            <div class="kpi-title">内存高压压测零丢包</div>
+            <p class="kpi-note">50 轮连续听写净增量仅 +0.33 MB，自动降级无中断</p>
+          </div>
+        </div>
+
+        <!-- Benchmark Chart Switcher -->
+        <div class="bench-stage reveal">
+          <div class="bench-tabs" role="tablist" aria-label="基准测试图表切换">
+            <button type="button" class="bench-tab is-active" data-bench="latency">
+              微秒级管线延迟对比
+            </button>
+            <button type="button" class="bench-tab" data-bench="memory">
+              高压稳定性 &amp; Electron 内存对比
+            </button>
+            <button type="button" class="bench-tab" data-bench="xctest">
+              Xcode XCTest 验收总览
+            </button>
+          </div>
+
+          <div class="bench-figure">
+            <button
+              type="button"
+              class="bench-zoom-btn"
+              id="bench-zoom-trigger"
+              aria-label="全屏查看当前基准测试图表"
+            >
+              <img
+                id="bench-img"
+                src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/screenshots/08-benchmark-latency-throughput.png"
+                alt="VoiceInput 核心管线微秒级延迟实测图表"
+              />
+            </button>
+            <div class="bench-caption" id="bench-caption">
+              核心自研管线全环节 P95 延迟均低于 0.15 ms：中英混排后处理 P50 = 0.026 ms（32,798 条/秒），本地 0600 MCP 往返 P50 = 0.066 ms（15,775 req/s）。
+            </div>
+          </div>
+        </div>
+
+        <!-- Structured Metrics Table + Reproducible Command -->
+        <div class="bench-bottom-grid">
+          <div class="table-wrap reveal">
+            <table class="metrics-table">
+              <thead>
+                <tr>
+                  <th>核心模块</th>
+                  <th>P50</th>
+                  <th>P95</th>
+                  <th>吞吐 / 实测指标</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>纯 C 降噪 + VAD（10 ms 帧）</td>
+                  <td class="mono">0.00055 ms</td>
+                  <td class="mono">—</td>
+                  <td>18,193× 实时 · 5 类噪音 100% 拦截</td>
+                </tr>
+                <tr>
+                  <td>中英混排润色 + 个人词库</td>
+                  <td class="mono">0.026 ms</td>
+                  <td class="mono">0.060 ms</td>
+                  <td>32,798 条/秒 · 词库命中 100%</td>
+                </tr>
+                <tr>
+                  <td>SQLite WAL 历史写入</td>
+                  <td class="mono">0.020 ms</td>
+                  <td class="mono">0.033 ms</td>
+                  <td>36,165 writes/s</td>
+                </tr>
+                <tr>
+                  <td>本地 0600 MCP Unix Socket</td>
+                  <td class="mono">0.066 ms</td>
+                  <td class="mono">0.123 ms</td>
+                  <td>15,775 req/s · 仅本机可读写</td>
+                </tr>
+                <tr>
+                  <td>隐私脱敏滚动诊断日志</td>
+                  <td class="mono">0.088 ms</td>
+                  <td class="mono">—</td>
+                  <td>1,000 条写入 0 Bytes 明文泄漏</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="repro-card reveal">
+            <div class="repro-head">
+              <span>开源可复现基准命令</span>
+              <button type="button" class="btn-copy-code" id="copy-bench-cmd">复制命令</button>
+            </div>
+            <pre><code id="bench-cmd">xcodebuild test \
+  -project VoiceInput.xcodeproj \
+  -scheme VoiceInput \
+  -configuration Release \
+  -destination 'platform=macOS,arch=arm64' \
+  -derivedDataPath DerivedData</code></pre>
+            <p class="repro-note">
+              所有性能基准测试用例均已随源码合入 <code>Tests/</code> 目录，欢迎在真机环境直接拉取复测。
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Privacy & Security Architecture (Dark Obsidian Stage) -->
+    <section class="section section-dark" id="privacy">
+      <div class="container">
+        <div class="section-head section-head-dark">
+          <span class="eyebrow">端侧零上传隐私闭环</span>
+          <h2>你的声音、屏幕与登录态，永远只留在你的电脑里</h2>
+          <p>
+            不是「承诺少收集」，而是从底层通信与模型架构上彻底切断云端回传路径。
+          </p>
+        </div>
+
+        <div class="privacy-grid">
+          <article class="privacy-card reveal">
+            <div class="privacy-num">01</div>
+            <h3>0 Bytes 原始语音上云</h3>
+            <p>
+              全部声学降噪、VAD 静音过滤、端侧语音转写、说话人区分与多地方言识别均在本机算力完成，断网飞行模式与企业涉密内网环境同样稳定可用。
+            </p>
+          </article>
+
+          <article class="privacy-card reveal">
+            <div class="privacy-num">02</div>
+            <h3>0600 权限本地 MCP 通道</h3>
+            <p>
+              桌面客户端与浏览器助手之间通过仅限当前操作系统用户可读写的 <code>0600</code> Unix Domain Socket / 本地原生通道通信，不开放任何局域网或公网监听端口。
+            </p>
+          </article>
+
+          <article class="privacy-card reveal">
+            <div class="privacy-num">03</div>
+            <h3>6 道浏览器高风险安全门禁</h3>
+            <p>
+              默认开启 Mode A 标签页隔离，仅授权当前任务相关标签页；凡涉及提交表单、发送消息、删改数据、金融支付或人机验证，强制挂起任务并等待人工逐次确认或接管。
+            </p>
+          </article>
+
+          <article class="privacy-card reveal">
+            <div class="privacy-num">04</div>
+            <h3>诊断日志 0 明文泄漏</h3>
+            <p>
+              内置隐私脱敏管线自动过滤麦克风转写内容与敏感凭据哨兵，实测 1,000 条滚动诊断日志写入达成 <code>0 Bytes</code> 明文泄露，历史记录仅存本机 SQLite WAL。
+            </p>
+          </article>
+        </div>
+
+        <!-- Closing CTA Banner -->
+        <div class="closing-cta reveal">
+          <div>
+            <h3>准备好用更轻盈、更安心的方式开口工作了吗？</h3>
+            <p>
+              前往 GitHub 仓库查看完整架构设计、跨浏览器扩展源码、性能基准报告与构建指南。
+            </p>
+          </div>
+          <div class="closing-cta-actions">
+            <a
+              class="btn btn-primary btn-lg"
+              href="https://github.com/AmatsuZero/VoiceInput"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              前往 AmatsuZero/VoiceInput
+            </a>
+            <a
+              class="btn btn-outline-light btn-lg"
+              href="https://github.com/AmatsuZero/VoiceInput-assets"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              浏览全部宣传素材包
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="./assets/icon-128.png" alt="VoiceInput" width="24" height="24" />
+        <span>VoiceInput · 100% 本地离线的跨平台桌面语音输入与浏览器控页助手</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/AmatsuZero/VoiceInput" target="_blank" rel="noopener noreferrer">主仓库</a>
+        <a
+          href="https://github.com/AmatsuZero/VoiceInput/tree/main/BrowserExtension"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          浏览器扩展
+        </a>
+        <a href="https://github.com/AmatsuZero/VoiceInput-assets" target="_blank" rel="noopener noreferrer">
+          媒体 CDN 仓
+        </a>
+        <a href="#top">返回顶部</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Lightbox Modal for High-Res Screenshots & Benchmark Charts -->
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
+    <div class="lightbox-backdrop" id="lightbox-backdrop"></div>
+    <div class="lightbox-dialog">
+      <div class="lightbox-header">
+        <div>
+          <h3 id="lightbox-title"></h3>
+          <p id="lightbox-desc"></p>
+        </div>
+        <button type="button" class="lightbox-close" id="lightbox-close" aria-label="关闭大图预览">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </div>
+      <div class="lightbox-stage">
+        <button type="button" class="lightbox-nav lightbox-prev" id="lightbox-prev" aria-label="上一张">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
+        <img id="lightbox-img" src="" alt="" />
+        <button type="button" class="lightbox-nav lightbox-next" id="lightbox-next" aria-label="下一张">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 18l6-6-6-6" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Feedback -->
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
