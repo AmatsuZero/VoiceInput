@@ -1,0 +1,8 @@
+{
+  "name": "voiceinput-fault-probe",
+  "version": "0.1.0",
+  "description": "Opt-in red-team & fault-injection test plugin for verifying Agent Host privilege boundaries, hang timeouts, crash isolation, and fail-closed protocol handling.",
+  "author": {
+    "name": "VoiceInput Team"
+  }
+}
