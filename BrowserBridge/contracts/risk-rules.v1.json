@@ -1,0 +1,74 @@
+{
+  "version": "1.0",
+  "highRiskKeywords": {
+    "zh": [
+      "提交",
+      "发送",
+      "发布",
+      "评论",
+      "回复",
+      "支付",
+      "付款",
+      "下单",
+      "结算",
+      "转账",
+      "购买",
+      "确认订单",
+      "立即购买",
+      "删除",
+      "移除",
+      "清空",
+      "注销",
+      "退出登录",
+      "授权",
+      "同意协议",
+      "确认扣款"
+    ],
+    "en": [
+      "submit",
+      "send",
+      "publish",
+      "post",
+      "reply",
+      "comment",
+      "pay",
+      "payment",
+      "checkout",
+      "order",
+      "purchase",
+      "buy now",
+      "transfer",
+      "delete",
+      "remove",
+      "clear all",
+      "deactivate",
+      "sign out",
+      "log out",
+      "authorize",
+      "agree and continue"
+    ]
+  },
+  "takeoverSignals": {
+    "loginKeywords": [
+      "登录",
+      "扫码登录",
+      "手机号登录",
+      "sign in",
+      "log in",
+      "two-factor",
+      "2fa",
+      "验证码登录"
+    ],
+    "captchaKeywords": [
+      "验证码",
+      "安全验证",
+      "滑块验证",
+      "人机验证",
+      "captcha",
+      "recaptcha",
+      "hcaptcha",
+      "turnstile",
+      "verify you are human"
+    ]
+  }
+}
