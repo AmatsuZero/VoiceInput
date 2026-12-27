@@ -19,7 +19,9 @@
 本模块坚持四条产品级定调：
 1. **v1 不自建 LLM Agent**：全部意图理解、多步规划与联网能力复用用户本机既有外部 Agent（v1 优先支持 Claude Code 与 Codex），并抽象统一 `AgentAdapter` 接口以便未来扩展其他外部 Agent 或可选内置模型。
 2. **模块严格解耦，不污染 VoiceInput MVP 核心听写链路**：作为独立原生伴生进程开发与打包，初期随 `VoiceInput.app` 托管启停；与仍在开发中的 VoiceInput 主 App 之间先以版本化本地 IPC 契约解耦预留接口，支持内置 Mock 独立联调与主 App 就绪后零改对接。
-3. **全机「进程级单例 + 会话级单例」与 v1 单向任务归属**：无论用户打开多少个 Chrome 窗口、多 Profile，还是同时连接 Chrome 与 Safari，本机永远仅运行 **1 个**常驻伴生守护进程，且同一时刻全局仅允许 **1 个**活跃浏览器自动化任务。与插件侧 §6.4 定稿对齐，**v1 所有浏览器自动化任务均由浏览器插件侧边面板发起（绑定活跃 `taskId`）**；同时本地服务内置标准的统一 Browser MCP Server（支持 Streamable HTTP 与 `mcp-stdio`），为二期在插件侧开启“显式授权终端直连模式”预留零重构的双向复用底座。
+3. **全机「进程级单例 + 会话级单例」与双入口统一控制面**：无论用户打开多少个 Chrome 窗口、多 Profile，还是同时连接 Chrome 与 Safari，本机永远仅运行 **1 个**常驻伴生守护进程，且同一时刻全局仅允许 **1 个**活跃浏览器自动化任务。统一 Browser MCP Server（同时支持标准 `mcp-stdio` 与 Streamable HTTP `/mcp`）自 v1 起即同时服务两类用户入口：
+   - **入口 A（插件侧边面板发起）**：用户在浏览器面板内语音/打字，由 Agent Bridge 驱动本机已安装的 Claude Code / Codex；
+   - **入口 B（任意外部标准 MCP 客户端直连）**：面向未安装程序员 CLI 的普通用户，支持将 `voiceinput-bridge` 直接接入 **Manus、Workbuddy、豆包、Claude Desktop、Cursor** 等任意支持 MCP 的桌面 AI 客户端，通过标准会话工具主动创建并控制浏览器自动化会话（同样严格受方式 A 授权、确认卡、接管卡与一键 Stop 约束）。
 4. **隐私与防注入硬红线**：登录态 Cookie 与鉴权头始终留在用户浏览器本地，绝不读取或透传给外部 Agent；外部 Agent 默认运行在禁用本地 Shell、禁用本地文件读写与隔离空工作目录的严格浏览器沙箱中（无法满足沙箱能力的旧版 CLI 执行 Fail-Closed 拒绝），防止恶意网页通过 Prompt Injection 操控用户本机。
 
 ---
@@ -28,7 +30,7 @@
 
 ### 2.1 v1 目标（Goals）
 1. **零第三方运行时的原生跨平台单二进制**：一份原生编译核心同时产出 macOS（`arm64`）与 Windows（`x64`/`arm64`）无依赖可执行文件，待机常驻内存 **≤ 25 MB**，冷启动 **< 50 ms**，贴合 VoiceInput 整机 ≤ 100 MB 的轻量化约束。
-2. **统一 Browser MCP 工具面与 `BrowserDriver` 可插拔抽象**：v1 默认通过 `WebExtensionDriver` 驱动 Chrome/Safari 标准 WebExtension 插件（零 `chrome.debugger`、零 Playwright、零 `safaridriver` 未登录新窗口）；底层预留 `BrowserDriver` 接口以便二期作为可选“开发者调试后端”挂载官方 `/usr/bin/safaridriver --mcp` 或 Chrome CDP。
+2. **面向通用客户端的统一 Browser MCP 工具面与 `BrowserDriver` 抽象**：标准提供 `voiceinput-bridge mcp-stdio`（最通用，开箱接入 Manus / Workbuddy / 豆包 / Claude Desktop / Cursor）与 Streamable HTTP `/mcp` 双传输，暴露 `browser_session_start` / `browser_session_end` 会话生命周期工具与 15 个高信噪比原子页面工具；v1 默认通过 `WebExtensionDriver` 驱动 Chrome/Safari 标准 WebExtension 插件（零 `chrome.debugger`、零 Playwright、零 `safaridriver` 未登录新窗口），底层预留 `BrowserDriver` 接口以便二期挂载官方 `/usr/bin/safaridriver --mcp` 或 Chrome CDP。
 3. **双浏览器可靠通信、1 MB Native Messaging 适配与零配置配对**：Safari 通过 `VoiceInput.app` 内嵌沙盒 `.appex` 的 `SafariWebExtensionHandler` 自动零感连接；Chrome 优先通过 Native Messaging 薄转发垫片直连唯一单例，未注册时回退 `127.0.0.1` 固定 3 端口池（`19210 → 19211 → 19212`）+ 严格 `Origin` 校验 + 首次 6 位配对码；全双工单条消息负载严格控制在 **≤ 800 KB** 以兼容 Chrome Native Messaging 1 MB 硬上限。
 4. **稳健且沙箱化的 Agent Bridge（Claude Code + Codex）**：可靠驱动本机已登录的 Claude Code（无头 `stream-json` + `--resume` + `--strict-mcp-config` + `--tools ""`）与 Codex（主通道 `app-server` JSON-RPC + `exec --json` 降级，均强制禁用本地 Shell 与文件写入），在隔离空目录中运行，流式分层推送中文 `step_update` 与底层 `mcp_call` 明细。
 5. **与 VoiceInput 主 App 的标准化预留契约**：定义清晰的进程托管契约与本地语音直连 JSON-RPC 接口（macOS UDS / Windows Named Pipe），代理 `voice.start` / `voice.stop` → `voice.transcript(partial | final | level | error)`，彻底绕开 macOS 27.3「系统与应用保护覆盖」粘贴权限限制；VoiceInput 不可用时清晰返回 `voiceAvailable: false` / `VOICE_UNAVAILABLE`。
@@ -36,7 +38,7 @@
 7. **有界故障自愈、防崩溃死循环与主 App 松耦合**：进程保活、崩溃熔断（60 秒 ≥ 3 次崩溃熔断停止自动重启）、孤儿 Agent 清理与动作级重试决策统一收口在本地服务侧（插件保持极薄）；明确区分「用户主动关闭」与「异常崩溃」；VoiceInput 主 App 与伴生服务互不拖垮，任务中途崩溃恢复后明确上报 `interrupted` 事件由用户手动决定继续/重跑/放弃。
 
 ### 2.2 非目标（Non-Goals — v1 明确延后）
-- **从终端直接主动发起独立浏览器任务（绕过插件面板）的端到端交付**：与 `feat/browser-extension` §2.2 / §6.4.1 对齐，v1 全部浏览器自动化任务唯一由插件侧边面板发起；本服务保留标准 MCP Server 传输与协议扩展位，终端直连端到端体验与插件授权弹窗留待二期评估启用。
+- **本机终端 Shell / PTY 会话控制能力**：本服务专注**浏览器控制**，严禁向 Browser MCP 暴露本机命令执行、Shell/PTY 会话或本地文件读写工具，避免网页 Prompt Injection 逃逸到本机。
 - Windows 实机安装包与实机端到端验收（v1 保证 Go 核心零 CGO 交叉编译 `GOOS=windows` 通过及平台适配接口单测覆盖；Windows 端实机联调与 Chrome Web Store 上架随 Windows 配套客户端里程碑交付）。
 - 内置自研 LLM 推理循环、云端模型代理或账号计费体系。
 - 二期可选调试驱动的具体实现（`/usr/bin/safaridriver --mcp`、Chrome CDP/Playwright 后端，v1 仅定义 `BrowserDriver` 抽象接口）。
@@ -224,8 +226,8 @@ type BrowserDriver interface {
   - 同浏览器多窗口共用同一 MV3 Service Worker 与 **1 条** Daemon 连接，按 `windowId` 精准路由事件；
   - 跨浏览器（Chrome + Safari）各自经薄垫片汇聚到这**唯一 1 个 Daemon**。
 - **全局单例任务租约（`ActiveTaskLease`）**：
-  - 同一时刻全机最多存在 1 个活跃任务：`{ taskId, sessionId, clientInstanceId, browserType, windowId, agentId, allowedTabIds, startedAt, cancelFunc }`。
-  - **严格单向归属（v1）**：`ActiveTaskLease` 仅由插件侧边面板发送的 `task.start` 创建，所有下发给插件的 `command.exec` 均携带该活跃 `taskId`。
+  - 同一时刻全机最多存在 1 个活跃任务：`{ taskId, sessionId, origin: "sidepanel" | "external_mcp", externalClientName?, clientInstanceId, browserType, windowId, agentId, allowedTabIds, startedAt, cancelFunc }`。
+  - **受控双入口归属（v1）**：`ActiveTaskLease` 可由两类经授权的入口创建——（1）浏览器插件侧边面板发送 `task.start`；（2）已鉴权的外部标准 MCP 客户端（如 Manus、Workbuddy、豆包、Claude Desktop 等）调用 `browser_session_start` 并经插件侧完成外部会话登记（`task.external_request` → `task.external_accept`）或显式授权后创建。所有下发给插件的 `command.exec` 均必须携带该已登记的活跃 `taskId`；未先建会话的无主工具调用一律返回 `UNSOLICITED_TASK_REJECTED`。
   - **并发冲突返回 `TASK_BUSY`**：当已有任务在窗口 A 运行时，若窗口 B 发起新的 `task.start`，Daemon 立即返回结构化错误 `TASK_BUSY`（附当前占用任务的 `taskId`、`browserType`、`windowId` 与简要摘要）；新连入的浏览器窗口在 `hello.ack` 的 `activeTask` 字段中也会立刻获知全局忙碌状态，实时渲染“另一个窗口正在执行任务（可切换查看或一键停止）”状态条。
 
 ---
@@ -234,13 +236,28 @@ type BrowserDriver interface {
 
 ### 6.1 MCP 传输与协议架构
 守护进程内置统一 Browser MCP Server，对外提供两种标准化接入形态：
-1. **Streamable HTTP 端点（v1 Agent Bridge 主路径）**：`http://127.0.0.1:<port>/mcp`，要求请求头携带本次任务专属临时 `Authorization: Bearer <taskMcpToken>` 与 `X-VoiceInput-Task-Id: <taskId>`；支持 SSE 保持长时挂起心跳，任务结束或点击 Stop 时立刻吊销该 Token。
-2. **Stdio 转发子命令（`voiceinput-bridge mcp-stdio`，架构复用底座）**：经本机 `daemon.sock` / Named Pipe 透传至同一 MCP Core，不另起服务、不争抢端口。在 v1 中用于标准化 MCP 协议自动化测试及兼容不支持 HTTP 传输的 Agent；在二期插件开启“显式终端授权模式”后即可直接供终端 Claude Code / Codex 零重构复用。
+1. **Streamable HTTP 端点（`/mcp`）**：`http://127.0.0.1:<port>/mcp`，支持两类鉴权凭证：
+   - **Agent Bridge 内部任务态**：携带本次任务专属临时 `Authorization: Bearer <taskMcpToken>` 与 `X-VoiceInput-Task-Id: <taskId>`（任务结束或点击 Stop 立刻吊销）；
+   - **外部通用 HTTP MCP 客户端态**（如支持远程/本地 HTTP MCP 的 Manus / Workbuddy / 豆包等）：携带本机轮换式 `Authorization: Bearer <externalMcpToken>`（可在 VoiceInput 设置页一键复制或重置）；支持 SSE 保持长时挂起心跳。
+2. **Stdio 转发子命令（`voiceinput-bridge mcp-stdio`，通用桌面 AI 客户端一等接入形态）**：绝大多数桌面 AI 应用（Manus Desktop、Workbuddy、豆包、Claude Desktop、Cursor 等）均原生支持配置本地 `stdio` MCP Server。用户只需在客户端 MCP 设置中填入单一命令即可接入，无需安装任何 Node/Python 运行时或程序员 CLI：
+   ```json
+   {
+     "mcpServers": {
+       "voiceinput-browser": {
+         "command": "/Applications/VoiceInput.app/Contents/Helpers/voiceinput-bridge",
+         "args": ["mcp-stdio"]
+       }
+     }
+   }
+   ```
+   垫片通过 `0600` 权限的 `daemon.sock` / Named Pipe 透传至唯一 `daemon`（遵守 `lifecycle.json`：不复活用户主动停机的服务、熔断态清晰上报），客户端断开时零残留自动释放租约。
 
-### 6.2 v1 精简工具清单（15 个高信噪比工具，与插件 15 原子动作精确对齐）
+### 6.2 v1 精简工具清单（2 个外部会话工具 + 15 个高信噪比页面工具）
 
 | 分类 | MCP 工具名 | 核心参数 | 映射插件原子动作 | 默认风险级 |
 |---|---|---|---|---|
+| 外部会话控制（供 Manus 等外部 MCP 客户端） | `browser_session_start` | `goal`, `client_name?`, `browser?: "chrome" \| "safari"`, `url?` | 向插件发起 `task.external_request` 并获取全局 `ActiveTaskLease` 与方式 A 作用域 | 受外部授权与全局单例锁约束 |
+| 外部会话控制（供 Manus 等外部 MCP 客户端） | `browser_session_end` | `summary?` | 释放全局 `ActiveTaskLease` 并通知插件会话结束 | 只读/收尾（自动） |
 | 会话感知 | `browser_status` | 无 | Daemon 本地状态（当前作用域标签页与活跃页信息） | 只读（自动） |
 | 标签页（受作用域限制） | `browser_tabs` | `action: "list" \| "open" \| "switch" \| "close"`, `url?`, `tab_id?` | `open_tab` / `switch_tab` / `close_tab` | 低风险（`close` 仅限 Agent 自建页） |
 | 导航 | `browser_navigate` | `url`, `tab_id?`, `wait_until?: "domcontentloaded" \| "load"` | `navigate` | 低风险（受站点黑白名单校验） |
@@ -299,8 +316,19 @@ type BrowserDriver interface {
 | `UNSOLICITED_TASK_REJECTED` | 任务归属异常或已过期 | 立即终止异常调用并同步状态 |
 | `EXTENSION_DISCONNECTED` / `TRANSPORT_TIMEOUT` | MV3 Service Worker 休眠或瞬断 | **仅纯只读动作**（`snapshot`/`screenshot`/`extract_text`/`tabs.list`）等待重连后自动重试 1 次（退避 500 ms）；**对 `click`/`type`/`press_key`/`select_option` 等带副作用动作严禁换新 `cmdId` 自动重放**——重连后仅按**原 `cmdId`** 查询插件侧幂等缓存，若插件无缓存结果则直接返回 `UNCERTAIN_SIDE_EFFECT` 并暂停/提示重新 `snapshot` 核实页面状态 |
 
-### 6.6 二期扩展预留：终端直连 Browser MCP（不阻塞 v1）
-> *[跨分支边界说明]* v1 严格遵循单向面板发起约束，所有任务均由浏览器插件侧边面板发起。二期如需开放终端直接控制，只需在插件侧增加可选的 `task.external_request` / `task.external_accept` 面板确认授权，并在本地服务侧启用四重租约释放保障（显式 `browser_end_task` 工具、MCP 连接断开自动释放、3 分钟无调用空闲释放、面板一键 Stop 吊销），无需改动本服务的 MCP Core 与 `BrowserDriver`。
+### 6.6 外部通用 MCP 客户端直连生命周期与四重租约释放（v1 一等能力）
+面向非程序员用户（Manus Desktop、Workbuddy、豆包、Claude Desktop、Cursor 等任意标准 MCP 客户端），外部客户端通过标准 MCP 协议创建并控制**浏览器自动化会话**遵循以下闭环：
+1. **显式建会话与插件可见授权**：
+   - 外部客户端必须先调用 `browser_session_start(goal, client_name?, browser?, url?)`（未建会话直接调用其他 `browser_*` 动作一律返回 `UNSOLICITED_TASK_REJECTED`，引导模型先调用 `browser_session_start`）；
+   - 若已有任务运行，立即返回 `TASK_BUSY`；
+   - Daemon 向目标在线浏览器插件发送 `task.external_request({ taskId, clientName, goal, url })`：默认由插件面板/角标展示一次清晰授权卡（“`<clientName>` 请求控制当前标签页：`<goal>` —— 允许本次会话 / 拒绝”），用户允许后插件登记 `taskId`、初始化方式 A `allowedTabIds` 并回传 `task.external_accept({ taskId, allowedTabIds })`；若用户已在设置中显式将该本机客户端加入“受信任外部客户端”白名单，插件可自动登记该低风险会话（但所有高风险动作确认卡、登录/验证码人工接管与一键 Stop **绝不豁免**）。
+   - *跨分支协同注记*：需向并行分支 `feat/browser-extension` 同步追加极简的 `task.external_request` / `task.external_accept` / `task.external_reject` 协议握手；在插件端完成该握手前，`BrowserBridge` 的 `tools/mock-extension` 与显式开发验证开关 `--allow-external-mcp` 可先行与 Manus Desktop 完成完整真机验证。
+2. **全程复用方式 A 安全闸门与浏览器可见态**：外部客户端的每一步工具调用均在插件侧边面板实时可见（高亮蓝框、步骤时间线、高风险确认卡、登录接管卡），体验与面板内发起完全一致。
+3. **四重租约自动释放保障（防外部客户端异常挂死占用全局单例）**：
+   - **显式结束**：客户端调用 `browser_session_end`；
+   - **断连自动释放**：`mcp-stdio` 子进程退出或 Streamable HTTP 会话断开，Daemon 立即取消任务并释放锁；
+   - **空闲超时释放**：默认 **3 分钟**无任何工具调用（高风险确认/人工接管长时挂起期间暂停空闲计时）自动回收租约并通知插件；
+   - **一键 Stop 吊销**：用户在插件面板或 VoiceInput 托盘点击 Stop，≤ 500 ms 立即中止外部会话并拒绝该客户端后续工具调用（返回 `STOPPED`）。
 
 ---
 
@@ -345,7 +373,7 @@ type BrowserDriver interface {
 
 完整消息类型集：
 - **握手、配对、心跳与服务状态**：`hello`、`hello.ack`（必含 `availableAgents`、`voiceAvailable`、`activeTask`、`interruptedTask?`）、`pair.challenge`、`pair.confirm`、`ping` / `pong`（每 **15–20 秒** 保活，适配 Chrome/Safari MV3 Service Worker 休眠唤醒与状态对账）、`service.status`（薄垫片在熔断或用户主动停机时上报 `SERVICE_CRASH_LOOP` / `SERVICE_STOPPED_BY_USER`）
-- **任务生命周期、分层进度与中断恢复**：`task.start`、`task.cancel`、`task.resume`、`task.discard`、`task.scope_update`、`task.event`（含 `step_update`、`mcp_call`、`assistant_message`、`done`、`cancelled`、`interrupted`（含 `reason`、`recoverable`、`uncertainSideEffect?`）、`error`、`TASK_BUSY`）
+- **任务生命周期、外部 MCP 授权、分层进度与中断恢复**：`task.start`、`task.external_request` / `task.external_accept` / `task.external_reject`（外部通用 MCP 客户端建会话握手）、`task.cancel`、`task.resume`、`task.discard`、`task.scope_update`、`task.event`（含 `step_update`、`mcp_call`、`assistant_message`、`done`、`cancelled`、`interrupted`（含 `reason`、`recoverable`、`uncertainSideEffect?`）、`error`、`TASK_BUSY`）
 - **原子指令与结果**：`command.exec`（必含 `cmdId`、`taskId`、`tabId`、`action`、`params`、`timeoutMs`、`approvedRequestId?`）、`command.result`、`command.abort`、`command.query_cache`（断线重连后按原 `cmdId` 查询插件侧幂等结果缓存）
 - **方式 A 确认与人工接管**：`approval.request`、`approval.respond`（`approve`/`reject`/`takeover`）、`approval.expired`、`takeover.request`、`takeover.resume`
 - **VoiceInput 本地语音代理**：`voice.start`、`voice.stop`、`voice.cancel`、`voice.transcript`（`partial` | `final` | `level` | `error`）、`voice.status`（主 App 上下线时主动推送 `voiceAvailable: true | false`）
@@ -466,6 +494,7 @@ voiceinput-bridge daemon \
 - **主 App 可调用的托管控制 RPC（经 `daemon.sock` NDJSON JSON-RPC 2.0）**：
   - `bridge.health` → 返回运行态（在线浏览器、全局 `activeTask`、内存 RSS、可用 Agent 列表、`circuitBreaker` 状态）。
   - `bridge.get_pairing_code` → 获取当前待确认的 6 位 Chrome 配对码（供托盘/设置页展示）。
+  - `bridge.get_mcp_config` → 返回供 Manus / Workbuddy / 豆包 / Claude Desktop / Cursor 一键复制的标准 `stdio` 与 Streamable HTTP MCP 客户端配置片段（含可轮换 `externalMcpToken`）。
   - `bridge.reset_pairings` → 清空所有已配对设备 Token。
   - `bridge.stop_active_task` → 从 VoiceInput 托盘或全局快捷入口一键中止当前浏览器任务。
   - `bridge.shutdown({ reason: "user_stopped" | "disabled" | "app_update" })` → 落盘对应 `lifecycle.json` 停机意图、注销保活并优雅退出（用户主动停机时禁止后台复活）。
@@ -570,7 +599,10 @@ Stop 触发 (task.cancel)
    - 用内置 `MockVoiceClient` 跑通 `voice.start → level/partial → polishing → final` 全流程及 `VOICE_UNAVAILABLE` / `VOICE_BUSY` / 来电中断降级；待主 App 就绪后在 macOS 27.3.1 **未授予系统与应用保护覆盖权限**状态下，验证侧边面板语音转写结果仍 100% 直接上屏。
 6. **双浏览器端到端验收（Chrome + Safari on macOS 27.3.1）**：
    - 分别在 Chrome（Native Messaging 薄垫片与 `19210` WS+6位配对两条路径）与 Safari（`.appex` Native Messaging）中，分别切换 **Claude Code** 与 **Codex** 跑通典型任务（“帮我打开抖音，找到 MrBeast 的视频，找到播放量最火的一个视频看一下”）；
-   - 验证多轮追问续接、高风险动作确认卡（批准单次 / 拒绝不重试 / 人工接管）、登录/验证码长时接管、双窗口打开时正确呈现 `TASK_BUSY` 状态条，以及一键 Stop 立即停稳；同时通过 MCP 协议测试套件独立验证 `voiceinput-bridge mcp-stdio` 与 `/mcp` 端点符合标准 MCP 规范。
+   - 验证多轮追问续接、高风险动作确认卡（批准单次 / 拒绝不重试 / 人工接管）、登录/验证码长时接管、双窗口打开时正确呈现 `TASK_BUSY` 状态条，以及一键 Stop 立即停稳。
+7. **通用外部 MCP 客户端接入验收（不依赖 Claude Code / Codex，覆盖非程序员场景）**：
+   - 将 `voiceinput-bridge mcp-stdio`（及 Streamable HTTP `/mcp`）直接配置接入 **Manus Desktop**（以及标准 MCP Inspector / 任意其他桌面 MCP 客户端，如 Workbuddy / 豆包 / Claude Desktop）；
+   - 端到端验证外部客户端执行：`tools/list` 枚举工具（仅浏览器控制工具，零本地终端/Shell 工具）→ `browser_session_start` 触发授权并创建受方式 A 约束的浏览器会话 → 连续执行 `browser_navigate` / `browser_snapshot` / `browser_click` / `browser_screenshot` 控制真实 Chrome/Safari 标签页 → 命中高风险动作时浏览器侧弹出确认卡挂起等待人工决策 → 并发发起第二个会话返回 `TASK_BUSY` → 分别验证 `browser_session_end`、客户端意外断开、3 分钟空闲超时及浏览器面板一键 Stop 四种租约释放路径。
 
 ---
 

@@ -59,7 +59,7 @@ BrowserBridge/
 │   │   └── process_windows.go                  # 仅绑定 Agent 子进程的 Win32 子 Job Object + Ctrl+Break→500ms→TerminateJobObject
 │   ├── control/
 │   │   ├── server.go                           # daemon.sock (0600) / \\.\pipe\voiceinput-bridge-v1 NDJSON JSON-RPC 2.0 控制面
-│   │   ├── handlers.go                         # bridge.health / get_pairing_code / reset_pairings / stop_active_task / shutdown
+│   │   ├── handlers.go                         # bridge.health / get_pairing_code / get_mcp_config / reset_pairings / stop_active_task / shutdown
 │   │   └── shim_client.go                      # 薄垫片公共客户端：读 lifecycle.json 判停机/熔断、按需有界拉起与 UDS/Pipe 接入
 │   ├── gateway/
 │   │   ├── server.go                           # 127.0.0.1 端口池(19210→19211→19212) HTTP/WS 服务（严格 Host + Origin 校验）
@@ -75,8 +75,9 @@ BrowserBridge/
 │   │   ├── rules.go                            # 双层风险判定引擎（Layer1 refMeta 确定性规则 + Layer2 intent 审计 + 插件上报承接）
 │   │   └── gate.go                             # ≥5分钟长时挂起、单次有效 approvedRequestId 签发与消耗、断线作废旧 requestId
 │   ├── mcpserver/
-│   │   ├── server.go                           # Streamable HTTP (/mcp) + 任务临时 Bearer Token + 15s SSE/progress 保活 + UDS mcp-stdio
-│   │   └── tools.go                            # 15 个高信噪比 browser_* 工具（严格绑定 ActiveTaskLease，无主返回 UNSOLICITED_TASK_REJECTED）
+│   │   ├── server.go                           # Streamable HTTP (/mcp) + 内部/外部双态 Bearer Token + 15s SSE/progress 保活 + UDS mcp-stdio
+│   │   ├── external_session.go                 # 外部通用 MCP 客户端(Manus/Workbuddy/豆包等)会话握手、3分钟空闲回收与断连释放
+│   │   └── tools.go                            # 2 个会话工具(session_start/end) + 15 个高信噪比 browser_* 页面工具
 │   ├── agent/
 │   │   ├── adapter.go                          # AgentAdapter 接口、GUI PATH 补全、Fail-Closed 沙箱能力探针、隔离空工作目录管理
 │   │   ├── claude_adapter.go                   # Claude Code stream-json + --resume + --tools "" + --strict-mcp-config + --safe-mode
@@ -135,7 +136,7 @@ BrowserBridge/
      - 连续崩溃熔断：60 秒内 `≥ 3` 次置 `circuitBreaker.state = "open"`（`reason: "crash_loop_3_in_60s"`），停止自动保活并以 exit `0` 安全退出；仅 `--manual-restart` 复位。
    - `journal.go`：实现零正文任务检查点 `active-task-journal.json`（`taskId`, `sessionId`, `agentId`, `agentSessionId`, `agentPgid`, `agentStartTime`, `windowId`, `allowedTabIds`, `pendingSideEffectCmdId`, `state`）及重启时孤儿 Agent 进程清理器。
 5. **T1.5 实现本地控制面 `daemon.sock` 与极薄垫片基础客户端**
-   - `internal/control/server.go` & `handlers.go`：监听 `0600` `daemon.sock`（Windows Named Pipe `\\.\pipe\voiceinput-bridge-v1`），实现 NDJSON JSON-RPC 2.0：`bridge.health`、`bridge.get_pairing_code`、`bridge.reset_pairings`、`bridge.stop_active_task`、`bridge.shutdown({ reason })`；Daemon 就绪后向 `stdout` 输出单行 ready JSON。
+   - `internal/control/server.go` & `handlers.go`：监听 `0600` `daemon.sock`（Windows Named Pipe `\\.\pipe\voiceinput-bridge-v1`），实现 NDJSON JSON-RPC 2.0：`bridge.health`、`bridge.get_pairing_code`、`bridge.get_mcp_config`（导出供 Manus/Workbuddy/豆包一键粘贴的 `stdio` / HTTP MCP 配置）、`bridge.reset_pairings`、`bridge.stop_active_task`、`bridge.shutdown({ reason })`；Daemon 就绪后向 `stdout` 输出单行 ready JSON。
    - `internal/control/shim_client.go`：薄垫片连接前优先校验 `lifecycle.json`——遇到 `desiredState != "running"` 直接返 `SERVICE_STOPPED_BY_USER`（绝不复活），遇到 `circuitBreaker.state == "open"` 直接返 `SERVICE_CRASH_LOOP`（附日志路径），仅当 `desiredState == "running"` 且熔断关闭时有界拉起一次 Daemon。
 
 **阶段 1 验收门禁**：
@@ -164,7 +165,7 @@ BrowserBridge/
      - 纯只读动作（`snapshot`/`screenshot`/`extract_text`/`tabs.list`）等待重连后退避 500 ms 自动重试 1 次；
      - 带副作用动作（`click`/`type`/`press_key`/`select_option`）**严禁更换新 `cmdId` 自动重放**——重连后先按原 `cmdId` 发送 `command.query_cache`，命中则直接返回缓存结果，未命中则返回 `UNCERTAIN_SIDE_EFFECT` 交由上层暂停或重新 `snapshot`。
 5. **T2.5 编写无浏览器联调桩 `tools/mock-extension`**
-   - 支持以 CLI 标志切换模式：正常执行模式（模拟抖音搜索 MrBeast 快照与 300 KB 截图）、多窗口并发 `TASK_BUSY` 模式、高风险 `APPROVAL_REQUIRED` / 验证码 `TAKEOVER_REQUIRED` 上报模式、以及模拟 MV3 断线重连缓存命中/未命中模式。
+   - 支持以 CLI 标志切换模式：正常执行模式（模拟抖音搜索 MrBeast 快照与 300 KB 截图）、外部 MCP 会话授权握手模式（响应 `task.external_request` 返回 `accept`/`reject`）、多窗口并发 `TASK_BUSY` 模式、高风险 `APPROVAL_REQUIRED` / 验证码 `TAKEOVER_REQUIRED` 上报模式、以及模拟 MV3 断线重连缓存命中/未命中模式。
 
 **阶段 2 验收门禁**：
 - `go test -race ./internal/gateway/... ./internal/driver/... ./internal/shim/...` 全绿；
@@ -190,13 +191,14 @@ BrowserBridge/
      - 用户点「跳过并取消」返回 `APPROVAL_REJECTED`（附系统指引要求 Agent 勿重试）；用户点「我自己来点」平滑切入 `takeover.request`；用户点「我已完成，继续执行」（`takeover.resume`）后自动补抓一次 `browser_snapshot` 再交还 Agent；
      - 插件断线重连时立即作废全部未决旧 `requestId`；超时未响应自动发送 `approval.expired` 并默认拒绝（`APPROVAL_TIMEOUT` / `TAKEOVER_TIMEOUT`）。
 4. **T3.4 实现统一 Browser MCP Server 与 `mcp-stdio` 垫片（TDD）**
-   - `internal/mcpserver/server.go`：基于官方 `github.com/modelcontextprotocol/go-sdk` 挂载至网关 `/mcp`（Streamable HTTP），中间件强制校验当次任务临时 `Authorization: Bearer <taskMcpToken>` 与 `X-VoiceInput-Task-Id`，任务未活跃或无归属直接返回 `UNSOLICITED_TASK_REJECTED`；长时挂起期间每 15 秒发送 SSE / MCP progress 保活心跳。
-   - `internal/mcpserver/tools.go`：完整注册设计 §6.2 的 **15 个** `browser_*` 工具（`browser_status`, `browser_tabs`, `browser_navigate`, `browser_go_back`, `browser_snapshot`, `browser_screenshot`, `browser_extract_text`, `browser_click`, `browser_type`, `browser_select_option`, `browser_press_key`, `browser_scroll`, `browser_hover`, `browser_wait_for`, `browser_request_takeover`），硬性剔除 `eval_js` / `get_cookies` / `read_storage` / 本地文件读写；全量映射插件错误码至清晰 Agent 指引文本。
-   - `internal/shim/mcp_stdio.go`：实现 `voiceinput-bridge mcp-stdio`，经 `daemon.sock` 复用同一 MCP Core，服务于标准化 MCP 协议测试与二期终端复用。
+   - `internal/mcpserver/server.go`：基于官方 `github.com/modelcontextprotocol/go-sdk` 挂载至网关 `/mcp`（Streamable HTTP），中间件支持两类鉴权凭证：（1）Agent Bridge 任务专属临时 `taskMcpToken` + `X-VoiceInput-Task-Id`；（2）面向外部通用客户端的可轮换 `externalMcpToken`；长时挂起期间每 15 秒发送 SSE / MCP progress 保活心跳。
+   - `internal/mcpserver/external_session.go`：实现外部通用 MCP 客户端（Manus / Workbuddy / 豆包 / Claude Desktop / Cursor）会话生命周期管理器——通过 `browser_session_start` 触发 `task.external_request` → `task.external_accept`（开发期可选 `--allow-external-mcp` 快速验证）申请全局唯一 `ActiveTaskLease`，并严格落地四重租约释放保障（`browser_session_end`、连接断开立即释放、3 分钟无调用空闲释放且确认挂起期暂停计时、浏览器面板一键 Stop 吊销）。
+   - `internal/mcpserver/tools.go`：完整注册设计 §6.2 的 **17 个**工具（`browser_session_start`, `browser_session_end` + 15 个高信噪比页面工具），无活跃会话调用页面工具一律返回 `UNSOLICITED_TASK_REJECTED` 并提示先调用 `browser_session_start`；硬性剔除 `eval_js` / `get_cookies` / `read_storage` 与一切本机终端 Shell 工具；全量映射插件错误码至清晰指引文本。
+   - `internal/shim/mcp_stdio.go`：实现一等通用接入入口 `voiceinput-bridge mcp-stdio`（单条配置即可接入 Manus Desktop / Workbuddy / 豆包等任意标准 MCP 客户端），经 `0600` `daemon.sock` 复用同一 MCP Core，客户端退出时实时触发断连租约释放。
 
 **阶段 3 验收门禁**：
-- `go test -race ./internal/safety/... ./internal/mcpserver/...` 全绿（覆盖越界标签页拒绝、禁止关闭用户原标签页、单次令牌防复用、65 秒模拟长时挂起不超时且持续发出 15s 保活、断线作废旧 `requestId`、全量错误码透传、无主调用拒绝）；
-- 使用标准 MCP 客户端直连 `/mcp` 与 `voiceinput-bridge mcp-stdio` 验证 `tools/list` 精确返回 15 个工具（零黑名单工具泄漏）。
+- `go test -race ./internal/safety/... ./internal/mcpserver/...` 全绿（覆盖越界标签页拒绝、禁止关闭用户原标签页、单次令牌防复用、65 秒模拟长时挂起不超时且持续发出 15s 保活、断线作废旧 `requestId`、全量错误码透传、无主调用拒绝、外部会话四重释放）；
+- 使用标准 MCP 客户端（及 Manus Desktop 本地 MCP 配置）直连 `voiceinput-bridge mcp-stdio` 与 `/mcp`，配合 `tools/mock-extension` 验证 `tools/list` 精确返回 17 个浏览器工具（零终端/Shell 与黑名单工具泄漏），并跑通 `browser_session_start → 操作 → 高风险挂起确认 → 断连/Stop/session_end 释放`。
 
 ---
 
@@ -270,11 +272,14 @@ BrowserBridge/
    - 在 Agent 思考中、执行工具中、挂起确认中三态触发 `task.cancel`，断言端到端至广播 `cancelled` 并释放锁耗时 **≤ 300 ms**，1 秒后 `pgrep` 无残余子进程。
 3. **T6.3 跨分支 Schema 对账与 Chrome + Safari 实机端到端验收**
    - 用 `contracts/protocol.v1.schema.json` 对 `BrowserBridge` 与 `BrowserExtension` 样例报文做双向自动化校验，消除任何字段或错误码漂移；
-   - 在 macOS 27.3.1 实机上分别用 **Chrome（Native Messaging 薄垫片 + `19210` WS 6 位配对两条路径）** 与 **Safari（`.appex` Native Messaging）**，分别切换 **Claude Code** 与 **Codex** 跑通典型任务（“帮我打开抖音，找到 MrBeast 的视频，找到播放量最火的一个视频看一下”），并实测多轮追问、高风险确认卡三按钮、登录/验证码长时接管、双窗口 `TASK_BUSY` 状态条、一键 Stop，以及 `voiceinput-bridge mcp-stdio` 标准 MCP 套件验证；
+   - 在 macOS 27.3.1 实机上分别用 **Chrome（Native Messaging 薄垫片 + `19210` WS 6 位配对两条路径）** 与 **Safari（`.appex` Native Messaging）**，分别切换 **Claude Code** 与 **Codex** 跑通典型任务（“帮我打开抖音，找到 MrBeast 的视频，找到播放量最火的一个视频看一下”），并实测多轮追问、高风险确认卡三按钮、登录/验证码长时接管、双窗口 `TASK_BUSY` 状态条、一键 Stop；
    - 验证在 macOS 27.3.1 未授予「系统与应用保护覆盖」粘贴权限下，通过 Mock/主 App `voice.sock` 语音转写仍 100% 直达浏览器侧边面板。
+4. **T6.4 通用外部 MCP 客户端真机接入验收（非程序员场景 · Manus Desktop 等）**
+   - 在不依赖 Claude Code / Codex 的前提下，通过 `bridge.get_mcp_config` 生成的配置将 `voiceinput-bridge mcp-stdio`（及 Streamable HTTP `/mcp`）直接接入 **Manus Desktop**（及标准 MCP Inspector）；
+   - 由外部客户端主动发起 `browser_session_start` → 浏览器弹出/完成授权并锁定方式 A 作用域 → 连续调用 `browser_navigate` / `browser_snapshot` / `browser_click` / `browser_screenshot` 控制真实 Chrome 与 Safari 页面 → 命中高风险操作时在浏览器内挂起等待用户点击确认 → 验证并行第二个客户端收到 `TASK_BUSY` → 逐一实测 `browser_session_end`、直接关掉外部客户端进程、空闲超时与浏览器一键 Stop 四种租约自动释放路径。
 
 **阶段 6 验收门禁（v1 发布准出标准）**：
-- 设计文档 §11 六项验收基准 **100% 勾选通过**；
+- 设计文档 §11 七项验收基准（含通用外部 MCP 客户端接入 Manus Desktop 实测）**100% 勾选通过**；
 - `make verify-all`（单测 + `-race` + 集成测试 + Windows 交叉编译 + Schema 校验）全绿，脱敏日志抽检零业务正文泄漏。
 
 ---
@@ -295,7 +300,7 @@ BrowserBridge/
 ## 3. 跨分支协同检查点
 
 1. **与 `feat/browser-extension` 的两个同步点**：
-   - **同步点 A（阶段 1 完成时）**：将 `BrowserBridge/contracts/protocol.v1.schema.json` 与插件侧 `BrowserExtension/src/shared/protocol/schema.ts` 做一次字段级核对（重点确认 `service.status`、`task.resume`/`task.discard`、`command.query_cache` 与 `voice.status` 的精确字段名）。
-   - **同步点 B（阶段 6 开始时）**：用真实 `voiceinput-bridge daemon` 替换插件侧 `tools/mock-rpc-helper`，在 Chrome 与 Safari 实机完成端到端验收。
+   - **同步点 A（阶段 1 完成时）**：将 `BrowserBridge/contracts/protocol.v1.schema.json` 与插件侧 `BrowserExtension/src/shared/protocol/schema.ts` 做一次字段级核对，并同步确认用于支持 Manus / Workbuddy / 豆包等通用外部 MCP 客户端建会话的 3 条极简握手消息（`task.external_request` / `task.external_accept` / `task.external_reject`），以及 `service.status`、`task.resume`/`task.discard`、`command.query_cache` 与 `voice.status` 的精确字段名。
+   - **同步点 B（阶段 6 开始时）**：用真实 `voiceinput-bridge daemon` 替换插件侧 `tools/mock-rpc-helper`，在 Chrome 与 Safari 实机完成面板内 Agent 与外部通用 MCP 客户端（Manus Desktop）两条主路径的端到端验收。
 2. **与 `main`（VoiceInput 主 App）的单个交接点**：
    - **交接点（阶段 5 完成时）**：交付 `BrowserBridge/INTEGRATION.md` 与 `package-helper.sh`；在主 App `voice.sock` 就绪前，伴生服务通过 `--mock-voice` 保持 100% 独立可演示、可验收，主 App 完工后零改动切换真实 `voice.sock` 即可完成最终打包。
