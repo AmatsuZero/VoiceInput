@@ -1,0 +1,63 @@
+# 应用控制 Phase 0 实施计划
+
+> 执行时使用 `superpowers:executing-plans` 或 `superpowers:subagent-driven-development`，按任务核对验收证据。
+
+**目标**　把现有功能分支收敛为可合并的浏览器兼容、共享 UI 和 macOS 分发底座。
+
+**架构**　Go Bridge 保留原浏览器工具面和本地生命周期，增加 Phase 0 所需的应用工具及最小状态订阅。三端扩展使用共享组件及宿主适配层。在 macOS 包内分发 helper 和离线 HUD，由 App 管理连接，并和已运行的 Bridge 共用单例。
+
+**工具**　Go 1.26、pnpm 12、Node.js 24、React、TypeScript、Swift 6、Xcode 27.3、OpenSpec。
+
+**设计**　[收尾设计](closeout-design.md)、[原任务](tasks.md)、[Bridge 协议](specs/app-control-hub/spec.md)、[共享 UI](specs/shared-hud-and-configurator/spec.md)。
+
+## 约束
+
+- 在现有 `.worktrees/universal-app-control-hub` 继续。先审查本地改动，按路径保全后纳入已发布 Preview 的主线基线。
+- 保持浏览器侧授权语义、单应用作用域、`voiceinput-mcp` 独立、离线 HUD CSP 和用户数据的本地处理边界。Windows 验证 Go 函数和 amd64/arm64 零 CGO 构建。
+- 工作区级 Xcode 构建使用 `-derivedDataPath "$WORKTREE_ROOT/DerivedData"` 和 `-clonedSourcePackagesDirPath "$WORKTREE_ROOT/DerivedData/SourcePackages"`。
+
+## 评审重点
+
+- 旧浏览器 MCP 客户端仍能初始化和枚举原有 17 个工具及其输入 schema。
+- 共享面板：待机、审批、接管和停止映射保留原语义，Safari 宿主保留 Shadow DOM 和抽屉关闭。
+- 从干净 checkout 安装，CI 与本地使用同一 lockfile 和 esbuild 策略。
+- 遇到旧的健康 daemon、已停止状态或崩溃保护，App 根据能力和生命周期结果降级。
+- `app_*` 的新行为有回归覆盖，已运行的浏览器与外部 MCP 会话在 App 退出后继续使用共享 daemon。
+
+### Task 1: 验收与补齐 Bridge 底座
+
+**文件**　`BrowserBridge/internal/{appdriver,policy,mcpserver}/`、`BrowserBridge/cmd/voiceinput-bridge/main.go` 及其测试。以 `b8b4f5d` 的实现为起点。
+
+**接口**　通过与旧版相同的 `mcp-stdio` 命令连接，`initialize` 和 `tools/list` 返回兼容的 17 个历史工具与当前 6 个 `app_*`。`app_session_start`/`app_call_tool` 执行既有租约和授权约束。尚无驱动的应用在目录可见时标为不可用。
+
+- [ ] 分别从主线基线和当前分支构建 Bridge。在独立运行目录对比旧浏览器工具名和输入 schema，并在新分支验证完整的 `app_*` 集合。
+- [ ] 补齐对比发现的 Phase 0 兼容缺口。现有单应用租约、未批准调用和未接入应用测试为回归门禁，浏览器端的回话协议保持兼容。
+- [ ] 运行 `(cd BrowserBridge && go vet ./... && go test -race -count=1 ./...)` 和 `make -C BrowserBridge build-darwin build-windows`。以三种目标二进制实际生成作为构建证据。
+
+### Task 2: 共享 UI、三端挂载和 workspace
+
+**文件**　根 `pnpm-workspace.yaml`、`pnpm-lock.yaml`，`Packages/VoiceControlUI/`、`BrowserExtension/src/shared/ui/{PanelApp,control-bridge-adapter}.*`、三个 `BrowserExtension/src/targets/` 入口、`Makefile`、`scripts/harness/mr-preflight.mjs`，以及引用浏览器锁文件的 GitHub Actions。
+
+**接口**　保留 `adaptBrowserBridgeToControlPanel(bridge: PanelClientBridge): ControlPanelBridge` 和浏览器侧 `PanelApp` 的入口签名。共享面板从这些宿主消费统一任务、审批和手动撤销状态。原设置、语音互动和宿主布局通过已有宿主组件与插槽接回。
+
+- [ ] 以 `PanelClientBridge` 和当前 snapshot 类型为准，覆盖任务状态、时间线、代理可用性、撤销能力和审批结果转换。让新增的测试在原错误映射上复现失败。
+- [ ] 修适配并让 `PanelApp` 从实际入口渲染共享组件。将已有设置、免责声明、配对、语音/文字输入、审批和接管相应的行为测试挂在共享入口下，保持 Safari 抽屉关闭和样式隔离。
+- [ ] 合并根锁文件与 esbuild 安装策略，更新 CI 缓存/安装以及 Harness 的 UI 测试映射。在干净 checkout 验证 `pnpm install --frozen-lockfile`，然后执行共享 UI `lint`、`typecheck`、`test`、`build:hud` 和扩展 `lint`、`typecheck`、`test`、`build:all`。扩展 Biome 的既有基线与此次改动问题分别记录。
+- [ ] 运行 `pnpm --dir BrowserExtension exec vitest run --root ../BrowserBridge/tests/p2p --environment happy-dom p2p.test.ts`，使用合入主线后的 `VOICEINPUT_BRIDGE_BIN` 路径，确认 P2P 10/10。运行既有 Deep Verify Chromium MV3 smoke 并分别记录实际桌面浏览器 UI 验证。
+
+### Task 3: 包内分发、健康订阅与生命周期
+
+**文件**　`project.yml`、`App/VoiceInputApp.swift`、新增 `App/AppControl/BridgeDaemonManager.swift`，以及 `BrowserBridge/internal/control/{rpc,server}.go` 和相应测试；构建入口沿用仓库脚本。
+
+**接口**　包内固定路径 `Contents/Helpers/voiceinput-bridge`、`Contents/Resources/VoiceControlUI/index.html` 和 `Contents/MacOS/voiceinput-mcp`。在现有私有 UDS NDJSON RPC 上提供可选 `bridge.subscribe_status` 流，首帧报告能力与连接状态，后续推送状态变化。旧 daemon 返回未知方法时，App 保持可用的浏览器连接并标记新增能力未就绪。原 `bridge.health`、shim 和 MCP 会话继续使用原接口。
+
+- [ ] 在现有 Go 控制面测试覆盖订阅首帧、状态变化、取消和断线；验证原 RPC 与两个 shim 请求同时可用。状态通知仅传必要运行元数据。
+- [ ] 将 helper 和 HUD 放进指定 bundle 路径，使产物缺失时构建报错。用隔离 Xcode Release build 验证可执行权限、离线资源和原 `voiceinput-mcp`。用 Preview 的签名与归档步骤验收合成包。
+- [ ] 从 macOS 正常启动路径启动 `BridgeDaemonManager`，把健康检查、状态订阅和重连放在异步生命周期里。复用已运行的单例；在实例退出后按现有启动规则尝试启动包内 helper。App 退出时释放自己的观察，daemon 留给已有浏览器和外部 MCP 会话。
+- [ ] 在隔离目录验证冷启动、已存在实例、健康旧 daemon、正常断线重连、显式停止、崩溃保护和 App 退出后的客户端连接。通过 `bridge.health` 或进程 RSS 核对无任务时 ≤ 30 MB。记录各场景使用的实际二进制与结果。
+
+### Task 4: 交付验收记录
+
+- [ ] `make preflight BASE=origin/main`，按仓库流程独立审查隐私、协议、并发和生命周期，运行 scoped simplify，重跑受影响的构建和测试。
+- [ ] 在 `tasks.md` 仅勾选证据已齐的 Phase 0 项。将 TypeScript、Go、P2P、Chromium、macOS 安装包和启动证据关联到验收提交。
+- [ ] 准备独立可评审的 Phase 0 变更。将已实施范围和 Phase 1–3 后续任务保留在当前 OpenSpec change 中，等待合并评审。
