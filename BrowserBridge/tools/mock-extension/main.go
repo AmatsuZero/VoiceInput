@@ -112,16 +112,16 @@ func main() {
 			}
 			_ = env.DecodePayload(&resp)
 			if resp.OK && resp.DeviceToken != "" {
-				fmt.Fprintf(os.Stdout, "paired! deviceToken=%s\n", resp.DeviceToken)
+				fmt.Fprintln(os.Stdout, "paired!")
 				_ = sendHello(resp.DeviceToken)
 			}
 
 		case protocol.TypeHelloAck:
-				var ack protocol.HelloAckPayload
-				if err := env.DecodePayload(&ack); err == nil && ack.PairToken != "" {
-					fmt.Fprintf(os.Stdout, "paired! deviceToken=%s\n", ack.PairToken)
-				}
-				fmt.Fprintf(os.Stdout, "connected hello.ack: %s\n", string(env.Payload))
+			var ack protocol.HelloAckPayload
+			if err := env.DecodePayload(&ack); err == nil && ack.PairToken != "" {
+				fmt.Fprintln(os.Stdout, "paired!")
+			}
+			fmt.Fprintln(os.Stdout, "connected hello.ack")
 
 		case protocol.TypePing:
 			pong, _ := protocol.NewEnvelope(protocol.TypePong, map[string]any{})
