@@ -41,3 +41,8 @@ Models/
 *.gguf
 *.mlmodelc/
 *.bin
+*.onnx
+
+# Rust / Windows builds & CI artifacts
+Windows/target/
+artifacts/

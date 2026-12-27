@@ -1,0 +1,14 @@
+[package]
+name = "voiceinput-mcp-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lightweight stdio <-> Named Pipe MCP bridge binary (voiceinput-mcp.exe) for Claude Desktop / Cursor / VS Code"
+
+[[bin]]
+name = "voiceinput-mcp"
+path = "src/main.rs"
+
+[dependencies]
+voiceinput-mcp = { path = "../voiceinput-mcp" }
+serde_json.workspace = true

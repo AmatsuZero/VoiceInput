@@ -1,0 +1,17 @@
+[package]
+name = "voiceinput-onnx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "On-demand ONNX Runtime (DirectML + CPU) model registry, SHA-256 verifier, and inference adapters"
+
+[dependencies]
+voiceinput-core-rs = { path = "../voiceinput-core-rs" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
