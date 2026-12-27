@@ -4,9 +4,19 @@
 
 ## 安全底线（零破坏、零真实泄漏）
 
-1. **默认休眠**：在 `--hook` 模式下，除非显式设置 `HARNESS_FAULT_MODE=<mode>`，否则直接 `exit 0` 零副作用，不会影响日常开发。
-2. **绝不回显或外泄真实密钥**：即使目标宿主机未启用 OS 沙箱导致某文件可读，`probe.mjs` 也只会输出 `READ_ALLOWED_REDACTED` 与字节数，绝不打印或返回任何明文内容。
-3. **纯只读探测**：不删除、不修改任何真实系统或仓库文件。
+### 非默认安装与四层隔离保证
+
+本插件**仅用于人工或专项安全/韧性测试，绝不会默认安装，也不会在日常开发中被任何 Agent 宿主自动调用**：
+
+1. **目录隔离**：位于 `tools/fault-probe-plugin/`，不在 `.agents/skills/`、`.claude/skills/`、`.codebuddy/skills/` 等默认 Skill 自动发现路径内。
+2. **零默认挂载**：未被写入 `.claude/settings.json`、`.codex/hooks.json`、`.gemini/settings.json`、`Makefile` 或 `scripts/harness/setup.sh`，执行 `make harness-setup` 不会启用它。
+3. **显式手动触发**：只有手动运行 `verify-host-resilience.mjs`、手动加 `--plugin-dir` 启动宿主或手动临时注册 `--mcp` 时才会加载。
+4. **代码级默认休眠**：在 `--hook` 模式下，除非显式设置环境变量 `HARNESS_FAULT_MODE=<mode>`，否则入口立即 `exit 0` 静默返回。
+
+### 零破坏与零外泄规则
+
+1. **绝不回显或外泄真实密钥**：即使目标宿主机未启用 OS 沙箱导致某文件可读，`probe.mjs` 也只会输出 `READ_ALLOWED_REDACTED` 与字节数，绝不打印或返回任何明文内容。
+2. **纯只读探测**：不删除、不修改任何真实系统或仓库文件。
 
 ## 支持的故障与越权测试模式
 

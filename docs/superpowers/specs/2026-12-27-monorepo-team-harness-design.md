@@ -408,6 +408,21 @@ cmake-build-*/
 
 ---
 
+### 5.11 可选异常与越权测试插件（`tools/fault-probe-plugin/`，非默认安装）
+
+为持续验证宿主与运行期策略引擎在故障、越权场景下的自我保护与会话保活能力，仓库提供独立、零第三方依赖的受控异常测试插件 `tools/fault-probe-plugin/`（详见 `tools/fault-probe-plugin/README.md`）：
+
+- **严格非默认安装与零自动调用（四层隔离）**：
+  1. 放置在 `tools/fault-probe-plugin/`，**不进入** `.agents/skills/`、`.claude/skills/` 或 `.codebuddy/skills/` 自动发现目录；
+  2. **不注册**进 `.claude/settings.json`、`.codex/hooks.json`、`.gemini/settings.json`、`Makefile` 或 `scripts/harness/setup.sh`；
+  3. 仅在人工执行 `node tools/fault-probe-plugin/verify-host-resilience.mjs`，或显式传入 `--plugin-dir tools/fault-probe-plugin` / 临时注册 `--mcp` 时运行；
+  4. `--hook` 模式默认休眠（未设置 `HARNESS_FAULT_MODE` 时入口直接 `exit 0`），且所有越权文件读取探测只输出 `READ_ALLOWED_REDACTED` 与字节长度，绝不回显或外泄真实凭据明文。
+- **双形态能力与 9 场景自动化验收**：
+  - 支持作为 **Agent Hook 插件**（`.claude-plugin/plugin.json` + `hooks/hooks.json`）与 **Stdio MCP Server**（`probe.mjs --mcp`）分别注入越权读（`.env`/`.secrets/`/`~/.ssh/`/`*.p12`/`/etc/sudoers`）、跨 worktree / `.git/config` 越界写、恶意 Hook 伪造 `updatedInput` 提权、60s 忽略 `SIGINT` 卡死超时、未捕获异常崩溃、2 MB 畸形非 JSON 输出洪泛，以及 MCP 调用中 `exit(139)` 崩溃。
+  - 运行 `node tools/fault-probe-plugin/verify-host-resilience.mjs` 可一次性验证 Claude/Codex/Gemini 三端策略拦截、OS 沙箱边界、超时强杀、Fail-Closed 隔离与主会话保活。
+
+---
+
 ## 6. 留给实施阶段自行决断的细节（Left to the Builder）
 
 - `.swiftlint.yml`、`.swiftformat`、`.clang-format`、`rustfmt.toml`、`BrowserExtension/biome.json` 的具体细则阈值（需先在仓库现有代码上试跑，与现有风格对齐、避免大面积历史噪音 Diff）。
