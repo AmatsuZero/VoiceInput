@@ -70,6 +70,7 @@ export interface PanelStateSnapshot {
   availableAgents: AgentInfo[];
   voiceAvailable: boolean;
   pairingChallenge: MessagePayloads['pair.challenge'] | null;
+  pendingExternalRequest: MessagePayloads['task.external_request'] | null;
   serviceStatus: MessagePayloads['service.status'] | null;
   otherWindowBusy: ActiveTaskSummary | null;
   task: ActiveTaskState | null;
@@ -87,6 +88,7 @@ export class SessionStore {
   ];
   private voiceAvailable = false;
   private pairingChallenge: MessagePayloads['pair.challenge'] | null = null;
+  private pendingExternalRequest: MessagePayloads['task.external_request'] | null = null;
   private serviceStatus: MessagePayloads['service.status'] | null = null;
   private otherWindowBusy: ActiveTaskSummary | null = null;
   private task: ActiveTaskState | null = null;
@@ -117,6 +119,7 @@ export class SessionStore {
       availableAgents: [...this.availableAgents],
       voiceAvailable: this.voiceAvailable,
       pairingChallenge: this.pairingChallenge ? { ...this.pairingChallenge } : null,
+      pendingExternalRequest: this.pendingExternalRequest ? { ...this.pendingExternalRequest } : null,
       serviceStatus: this.serviceStatus ? { ...this.serviceStatus } : null,
       otherWindowBusy: this.otherWindowBusy ? { ...this.otherWindowBusy } : null,
       task: this.task
@@ -163,6 +166,7 @@ export class SessionStore {
         this.serviceStatus = { state: 'healthy' };
       }
     } else if (status.state === 'failed') {
+      this.pendingExternalRequest = null;
       if (this.task && (this.task.phase === 'running' || this.task.phase === 'waiting_approval')) {
         this.task.phase = 'interrupted';
         this.task.recoverable = true;
@@ -193,6 +197,11 @@ export class SessionStore {
 
   setPairingChallenge(challenge: MessagePayloads['pair.challenge'] | null): void {
     this.pairingChallenge = challenge;
+    this.emit();
+  }
+
+  setPendingExternalRequest(req: MessagePayloads['task.external_request'] | null): void {
+    this.pendingExternalRequest = req;
     this.emit();
   }
 
@@ -228,6 +237,7 @@ export class SessionStore {
     this.approvedCmdIds.clear();
     this.allowedTabSet.add(input.initialTabId);
     this.otherWindowBusy = null;
+    this.pendingExternalRequest = null;
 
     this.task = {
       taskId: input.taskId,

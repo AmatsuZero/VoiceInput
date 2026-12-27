@@ -124,6 +124,15 @@ export interface MessagePayloads {
     taskId: string;
     reason?: string;
   };
+  'task.external_accept': {
+    taskId: string;
+    windowId: number;
+    allowedTabIds: number[];
+  };
+  'task.external_reject': {
+    taskId: string;
+    reason?: string;
+  };
   'approval.respond': {
     requestId: string;
     taskId: string;
@@ -194,6 +203,13 @@ export interface MessagePayloads {
     message?: string;
     recoverable?: boolean;
     errorCode?: ErrorCode;
+  };
+  'task.external_request': {
+    taskId: string;
+    sessionId: string;
+    clientName: string;
+    goal: string;
+    url?: string;
   };
   'command.exec': {
     cmdId: string;
@@ -305,6 +321,8 @@ const VALID_TYPES: ReadonlySet<string> = new Set<MessageType>([
   'ping',
   'task.start',
   'task.cancel',
+  'task.external_accept',
+  'task.external_reject',
   'approval.respond',
   'takeover.resume',
   'voice.start',
@@ -315,6 +333,7 @@ const VALID_TYPES: ReadonlySet<string> = new Set<MessageType>([
   'pair.challenge',
   'pong',
   'task.event',
+  'task.external_request',
   'command.exec',
   'approval.request',
   'takeover.request',

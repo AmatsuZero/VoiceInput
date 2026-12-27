@@ -131,6 +131,10 @@ export class ServiceCoordinator {
         this.sessionStore.applyTaskEvent(env.payload);
         break;
       }
+      case 'task.external_request': {
+        this.sessionStore.setPendingExternalRequest(env.payload);
+        break;
+      }
       case 'approval.request': {
         this.sessionStore.setPendingApproval(env.payload);
         break;
@@ -274,6 +278,135 @@ export class ServiceCoordinator {
     return { ok: true };
   }
 
+  async respondExternalRequest(
+    taskId: string,
+    accepted: boolean,
+    options?: {
+      windowId?: number;
+      activeTab?: { tabId: number; url: string; title: string; windowId?: number };
+    },
+  ): Promise<{ ok: boolean; errorCode?: string; message?: string }> {
+    const pending = this.sessionStore.getSnapshot().pendingExternalRequest;
+    if (!pending || pending.taskId !== taskId) {
+      return {
+        ok: false,
+        errorCode: 'EXECUTION_ERROR',
+        message: '未找到待处理的外部 MCP 会话授权请求。',
+      };
+    }
+
+    if (!accepted) {
+      this.sessionStore.setPendingExternalRequest(null);
+      if (this.activeTransport) {
+        await this.activeTransport.send(
+          createEnvelope('task.external_reject', {
+            taskId,
+            reason: 'user_rejected',
+          }),
+        );
+      }
+      return { ok: true };
+    }
+
+    const settings = await this.settingsStore.load();
+    if (!this.settingsStore.isDisclaimerAccepted(settings)) {
+      return {
+        ok: false,
+        errorCode: 'DISCLAIMER_REQUIRED',
+        message: '请先阅读并同意自动化风险提示与免责声明。',
+      };
+    }
+
+    if (this.sessionStore.getActiveTaskId()) {
+      this.sessionStore.setPendingExternalRequest(null);
+      if (this.activeTransport) {
+        await this.activeTransport.send(
+          createEnvelope('task.external_reject', {
+            taskId,
+            reason: 'task_busy',
+          }),
+        );
+      }
+      return {
+        ok: false,
+        errorCode: 'TASK_BUSY',
+        message: '当前已有正在运行的浏览器自动化任务。',
+      };
+    }
+
+    const tab =
+      options?.activeTab ??
+      (await (async () => {
+        const meta = await this.adapter.getActiveTab(options?.windowId);
+        return meta
+          ? {
+              tabId: meta.tabId,
+              windowId: meta.windowId,
+              url: meta.url ?? '',
+              title: meta.title ?? '',
+            }
+          : null;
+      })());
+
+    if (!tab) {
+      this.sessionStore.setPendingExternalRequest(null);
+      if (this.activeTransport) {
+        await this.activeTransport.send(
+          createEnvelope('task.external_reject', {
+            taskId,
+            reason: 'no_active_tab',
+          }),
+        );
+      }
+      return {
+        ok: false,
+        errorCode: 'EXECUTION_ERROR',
+        message: '未找到当前活动标签页，请先打开一个网页标签页。',
+      };
+    }
+
+    const domainCheck = checkDomainAccess(tab.url, settings);
+    if (!domainCheck.allowed) {
+      this.sessionStore.setPendingExternalRequest(null);
+      if (this.activeTransport) {
+        await this.activeTransport.send(
+          createEnvelope('task.external_reject', {
+            taskId,
+            reason: 'domain_blocked',
+          }),
+        );
+      }
+      return {
+        ok: false,
+        errorCode: 'DOMAIN_BLOCKED',
+        message: domainCheck.reason,
+      };
+    }
+
+    const windowId = options?.windowId ?? tab.windowId ?? 0;
+    this.policy.resetTask(pending.taskId);
+    this.sessionStore.startTask({
+      taskId: pending.taskId,
+      sessionId: pending.sessionId,
+      windowId,
+      prompt: `[${pending.clientName || '外部 MCP'}] ${pending.goal}`,
+      agentId: pending.clientName || 'external-mcp',
+      initialTabId: tab.tabId,
+    });
+
+    if (this.activeTransport) {
+      await this.activeTransport.send(
+        createEnvelope('task.external_accept', {
+          taskId: pending.taskId,
+          windowId,
+          allowedTabIds: [tab.tabId],
+        }),
+      );
+    }
+
+    return { ok: true };
+  }
+
   async cancelTask(): Promise<void> {
     const active = this.sessionStore.getSnapshot().task;
     if (!active) return;
@@ -299,6 +432,9 @@ export class ServiceCoordinator {
     const handledLocally = this.commandRouter.resolveApproval(requestId, decision);
 
     if (!handledLocally) {
+      if (decision === 'approve' && active.pendingApproval?.cmdId) {
+        this.sessionStore.approveCommand(active.pendingApproval.cmdId);
+      }
       this.sessionStore.setPendingApproval(null);
       if (decision === 'takeover') {
         this.sessionStore.setPendingTakeover({

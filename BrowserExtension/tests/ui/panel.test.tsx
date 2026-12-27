@@ -19,6 +19,7 @@ function makeSnapshot(overrides: Partial<PanelStateSnapshot> = {}): PanelStateSn
     ],
     voiceAvailable: true,
     pairingChallenge: null,
+    pendingExternalRequest: null,
     serviceStatus: { state: 'healthy', voiceAvailable: true },
     otherWindowBusy: null,
     task: null,
@@ -82,6 +83,7 @@ function makeMockBridge(initial: PanelStateSnapshot) {
     }),
     reconnect: vi.fn(async () => true),
     confirmPair: vi.fn(async () => {}),
+    respondExternalRequest: vi.fn(async () => ({ ok: true })),
     startTask: vi.fn(async () => ({ ok: true })),
     cancelTask: vi.fn(async () => {}),
     respondApproval: vi.fn(async () => {}),
@@ -271,5 +273,28 @@ describe('PanelApp UI flows', () => {
         blacklistDomains: ['www.douyin.com'],
       });
     });
+  });
+
+  it('renders external MCP authorization card for universal clients (Manus/Workbuddy/Doubao) and invokes accept/reject', async () => {
+    const initial = makeSnapshot({
+      pendingExternalRequest: {
+        taskId: 'task_ext_1',
+        sessionId: 'extsess_1',
+        clientName: 'Manus Desktop',
+        goal: '帮我在抖音搜索 MrBeast 最火视频',
+      },
+    });
+    const { bridge } = makeMockBridge(initial);
+
+    render(<PanelApp bridge={bridge} />);
+    const card = await screen.findByTestId('external-mcp-request-card');
+    expect(card.textContent).toContain('Manus Desktop');
+    expect(card.textContent).toContain('帮我在抖音搜索 MrBeast 最火视频');
+
+    fireEvent.click(screen.getByTestId('external-mcp-accept-btn'));
+    expect(bridge.respondExternalRequest).toHaveBeenCalledWith('task_ext_1', true, 1);
+
+    fireEvent.click(screen.getByTestId('external-mcp-reject-btn'));
+    expect(bridge.respondExternalRequest).toHaveBeenCalledWith('task_ext_1', false, 1);
   });
 });

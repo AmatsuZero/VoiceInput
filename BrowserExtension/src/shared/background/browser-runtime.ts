@@ -190,6 +190,21 @@ export function registerBackgroundUiHandlers(
           await coordinator.confirmPair(m.code, m.accepted);
           return true;
         }
+        case 'ui.respond_external_request': {
+          const m = msg as Extract<RuntimeUiMessage, { type: 'ui.respond_external_request' }>;
+          const activeTab = sender.tab?.id
+            ? {
+                tabId: sender.tab.id,
+                windowId: sender.tab.windowId ?? m.windowId ?? 0,
+                url: sender.tab.url ?? '',
+                title: sender.tab.title ?? '',
+              }
+            : undefined;
+          return coordinator.respondExternalRequest(m.taskId, m.accepted, {
+            windowId: sender.tab?.windowId ?? m.windowId,
+            activeTab,
+          });
+        }
         case 'ui.start_task': {
           const m = msg as Extract<RuntimeUiMessage, { type: 'ui.start_task' }>;
           const activeTab = sender.tab?.id

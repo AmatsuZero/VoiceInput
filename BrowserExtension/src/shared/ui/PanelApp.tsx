@@ -113,6 +113,15 @@ export const PanelApp: React.FC<PanelAppProps> = ({ bridge, onCollapseDrawer }) 
                 snapshot={snapshot}
                 onReconnect={() => void bridge.reconnect()}
                 onConfirmPair={(code, accepted) => void bridge.confirmPair(code, accepted)}
+                onRespondExternalRequest={(taskId, accepted) => {
+                  setInlineError(null);
+                  if (!bridge.respondExternalRequest) return;
+                  void bridge.respondExternalRequest(taskId, accepted, windowId).then((res) => {
+                    if (!res.ok) {
+                      setInlineError(res.message ?? '无法授权外部 MCP 会话，请检查当前标签页规则。');
+                    }
+                  });
+                }}
               />
 
               {inlineError && (

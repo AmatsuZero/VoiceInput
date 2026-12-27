@@ -5,14 +5,23 @@ interface StatusBannersProps {
   snapshot: PanelStateSnapshot;
   onReconnect: () => void;
   onConfirmPair: (code: string, accepted: boolean) => void;
+  onRespondExternalRequest?: (taskId: string, accepted: boolean) => void;
 }
 
 export const StatusBanners: React.FC<StatusBannersProps> = ({
   snapshot,
   onReconnect,
   onConfirmPair,
+  onRespondExternalRequest,
 }) => {
-  const { connection, pairingChallenge, serviceStatus, otherWindowBusy, voiceAvailable } = snapshot;
+  const {
+    connection,
+    pairingChallenge,
+    pendingExternalRequest,
+    serviceStatus,
+    otherWindowBusy,
+    voiceAvailable,
+  } = snapshot;
 
   return (
     <>
@@ -36,6 +45,36 @@ export const StatusBanners: React.FC<StatusBannersProps> = ({
               type="button"
               className="vi-btn"
               onClick={() => onConfirmPair(pairingChallenge.code, false)}
+            >
+              拒绝
+            </button>
+          </div>
+        </div>
+      )}
+
+      {pendingExternalRequest && onRespondExternalRequest && (
+        <div className="vi-card vi-card-info" data-testid="external-mcp-request-card">
+          <h4 className="vi-card-title">
+            外部 AI 客户端请求控制浏览器（{pendingExternalRequest.clientName || '外部 MCP'}）
+          </h4>
+          <p className="vi-card-text">
+            任务目标：「{pendingExternalRequest.goal}」。授权后将严格遵循方式 A
+            安全边界，仅允许操作当前活动标签页及本次新建的标签页，高风险操作仍需你的确认。
+          </p>
+          <div className="vi-btn-row">
+            <button
+              type="button"
+              className="vi-btn vi-btn-primary"
+              onClick={() => onRespondExternalRequest(pendingExternalRequest.taskId, true)}
+              data-testid="external-mcp-accept-btn"
+            >
+              允许控制当前标签页
+            </button>
+            <button
+              type="button"
+              className="vi-btn"
+              onClick={() => onRespondExternalRequest(pendingExternalRequest.taskId, false)}
+              data-testid="external-mcp-reject-btn"
             >
               拒绝
             </button>

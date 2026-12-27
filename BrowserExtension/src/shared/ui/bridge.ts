@@ -16,6 +16,11 @@ export interface PanelClientBridge {
   updateSettings(patch: Partial<ExtensionSettings>): Promise<PanelStateSnapshot>;
   reconnect(): Promise<boolean>;
   confirmPair(code: string, accepted: boolean): Promise<void>;
+  respondExternalRequest?(
+    taskId: string,
+    accepted: boolean,
+    windowId?: number,
+  ): Promise<{ ok: boolean; errorCode?: string; message?: string }>;
   startTask(input: {
     prompt: string;
     agentId: string;
@@ -34,6 +39,7 @@ export type RuntimeUiMessage =
   | { type: 'ui.update_settings'; patch: Partial<ExtensionSettings> }
   | { type: 'ui.reconnect' }
   | { type: 'ui.confirm_pair'; code: string; accepted: boolean }
+  | { type: 'ui.respond_external_request'; taskId: string; accepted: boolean; windowId?: number }
   | { type: 'ui.start_task'; prompt: string; agentId: string; windowId: number }
   | { type: 'ui.cancel_task' }
   | { type: 'ui.respond_approval'; requestId: string; decision: 'approve' | 'reject' | 'takeover' }
@@ -78,6 +84,8 @@ export function createRuntimePanelBridge(): PanelClientBridge {
     reconnect: () => sendRuntimeMessage<boolean>({ type: 'ui.reconnect' }),
     confirmPair: (code, accepted) =>
       sendRuntimeMessage<void>({ type: 'ui.confirm_pair', code, accepted }),
+    respondExternalRequest: (taskId, accepted, windowId) =>
+      sendRuntimeMessage({ type: 'ui.respond_external_request', taskId, accepted, windowId }),
     startTask: ({ prompt, agentId, windowId }) =>
       sendRuntimeMessage({ type: 'ui.start_task', prompt, agentId, windowId }),
     cancelTask: () => sendRuntimeMessage<void>({ type: 'ui.cancel_task' }),
