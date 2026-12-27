@@ -11,8 +11,8 @@ const args = process.argv.slice(2);
 const targetArgIndex = args.indexOf('--target');
 const target = targetArgIndex >= 0 ? args[targetArgIndex + 1] : 'chrome';
 
-if (target !== 'chrome' && target !== 'safari') {
-  console.error(`Unknown target "${target}". Expected "chrome" or "safari".`);
+if (target !== 'chrome' && target !== 'safari' && target !== 'firefox') {
+  console.error(`Unknown target "${target}". Expected "chrome", "safari", or "firefox".`);
   process.exit(1);
 }
 
@@ -118,8 +118,9 @@ async function run() {
   fs.copyFileSync(manifestSrc, path.join(outDir, 'manifest.json'));
   copyDir(path.join(rootDir, 'assets', 'icons'), path.join(outDir, 'icons'));
 
-  // 2. Background service worker (ES module)
-  await bundleScript(`src/targets/${target}/background.ts`, 'background.js', 'es');
+  // 2. Background entry (Chrome/Safari use ES module service worker; Firefox MV3 uses classic event-page script)
+  const bgFormat = target === 'firefox' ? 'iife' : 'es';
+  await bundleScript(`src/targets/${target}/background.ts`, 'background.js', bgFormat);
 
   // 3. Content script (IIFE so Chrome & Safari content_scripts execute cleanly without ESM issues)
   const contentEntry = fs.existsSync(path.join(rootDir, `src/targets/${target}/content.tsx`))
@@ -130,6 +131,8 @@ async function run() {
   // 4. Target UI surfaces
   if (target === 'chrome') {
     await bundleHtmlPage('src/targets/chrome/sidepanel.html', 'sidepanel.html');
+  } else if (target === 'firefox') {
+    await bundleHtmlPage('src/targets/firefox/sidebar.html', 'sidebar.html');
   } else {
     await bundleHtmlPage('src/targets/safari/popup.html', 'popup.html');
   }

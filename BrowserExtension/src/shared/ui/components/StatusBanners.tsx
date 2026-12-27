@@ -1,5 +1,12 @@
 import React from 'react';
 import type { PanelStateSnapshot } from '../../background/session-store';
+import type { BrowserType } from '../../protocol/schema';
+
+function formatBrowserLabel(browserType: BrowserType): string {
+  if (browserType === 'safari') return 'Safari';
+  if (browserType === 'firefox') return 'Firefox';
+  return 'Chrome';
+}
 
 interface StatusBannersProps {
   snapshot: PanelStateSnapshot;
@@ -126,7 +133,7 @@ export const StatusBanners: React.FC<StatusBannersProps> = ({
         <div className="vi-card vi-card-info" data-testid="other-window-busy-card">
           <h4 className="vi-card-title">另一个浏览器窗口正在使用本地 MCP 服务</h4>
           <p className="vi-card-text">
-            当前为单实例模式（{otherWindowBusy.browserType === 'safari' ? 'Safari' : 'Chrome'} 窗口 #
+            当前为单实例模式（{formatBrowserLabel(otherWindowBusy.browserType)} 窗口 #
             {otherWindowBusy.windowId} 正在执行：「{otherWindowBusy.summary}」）。为避免状态冲突，请等待该任务完成或先停止它。
           </p>
         </div>

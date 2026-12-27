@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   MAX_MESSAGE_BYTES,
   PROTOCOL_VERSION,
@@ -64,6 +67,51 @@ describe('protocol schema v1.0', () => {
         payload: { cmdId: 'c', taskId: 't', action: 'run_shell', params: {} },
       }),
     ).toThrow(/Invalid command\.exec action/);
+  });
+
+  it('round-trips firefox browserType in hello and hello.ack envelopes', () => {
+    const hello = createEnvelope('hello', {
+      clientInstanceId: 'cli_firefox_1',
+      browserType: 'firefox',
+      extensionVersion: '0.1.0',
+      capabilities: ['snapshot', 'screenshot'],
+      windowIds: [42],
+    });
+    const parsedHello = parseEnvelope(serializeEnvelope(hello));
+    expect(parsedHello.type).toBe('hello');
+    expect(parsedHello.payload).toMatchObject({ browserType: 'firefox' });
+
+    const ack = createEnvelope('hello.ack', {
+      helperVersion: '0.1.0',
+      protocolVersion: '1.0',
+      availableAgents: [{ id: 'claude-code', label: 'Claude Code', ready: true }],
+      voiceAvailable: true,
+      activeTask: {
+        taskId: 't_fx',
+        clientInstanceId: 'cli_firefox_1',
+        windowId: 42,
+        browserType: 'firefox',
+        summary: '在火狐侧边栏检索资料',
+      },
+    });
+    const parsedAck = parseEnvelope(serializeEnvelope(ack));
+    expect(parsedAck.type).toBe('hello.ack');
+    expect((parsedAck.payload as { activeTask?: { browserType: string } }).activeTask?.browserType).toBe('firefox');
+  });
+
+  it('ships a compliant Firefox MV3 manifest with gecko settings, sidebar_action, and event-page scripts', () => {
+    const dir = path.dirname(fileURLToPath(import.meta.url));
+    const manifestPath = path.resolve(dir, '../../src/targets/firefox/manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+
+    expect(manifest.manifest_version).toBe(3);
+    expect(manifest.permissions).not.toContain('sidePanel');
+    expect(manifest.permissions).toContain('nativeMessaging');
+    expect(manifest.background?.scripts).toEqual(['background.js']);
+    expect(manifest.background?.service_worker).toBeUndefined();
+    expect(manifest.sidebar_action?.default_panel).toBe('sidebar.html');
+    expect(manifest.browser_specific_settings?.gecko?.id).toBe('browser-extension@voiceinput.app');
+    expect(manifest.browser_specific_settings?.gecko?.data_collection_permissions?.required).toEqual(['none']);
   });
 });
 

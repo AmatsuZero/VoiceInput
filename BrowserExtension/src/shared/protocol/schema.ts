@@ -5,7 +5,7 @@ export const NATIVE_HOST_NAME = 'com.voiceinput.browser_bridge';
 export const HEARTBEAT_INTERVAL_MS = 15_000;
 export const RECONNECT_BACKOFF_MS = [1_000, 2_000, 4_000] as const;
 
-export type BrowserType = 'chrome' | 'safari';
+export type BrowserType = 'chrome' | 'safari' | 'firefox';
 
 export type ErrorCode =
   | 'STALE_REF'

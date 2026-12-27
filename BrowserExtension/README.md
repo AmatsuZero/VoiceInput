@@ -1,6 +1,6 @@
-# VoiceInput 浏览器语音自动化插件（Chrome + Safari 共享代码库）
+# VoiceInput 浏览器语音自动化插件（Chrome / Edge + Safari + Firefox 共享代码库）
 
-本目录实现了与 macOS **VoiceInput** 配套的跨浏览器自然语言自动化扩展，采用一套 TypeScript + React 代码同时输出 **Chrome MV3（原生 Side Panel）** 与 **Safari MV3（Shadow DOM 右侧悬浮抽屉 + 起始页 Popup 兜底）**。
+本目录实现了与 macOS **VoiceInput** 配套的跨浏览器自然语言自动化扩展，采用一套 TypeScript + React 代码同时输出 **Chrome / Edge MV3（原生 Side Panel）**、**Safari MV3（Shadow DOM 右侧悬浮抽屉 + 起始页 Popup 兜底）** 与 **Firefox MV3（原生 Sidebar 侧边栏 + Event Page 后台）**。
 
 ## 界面预览与宣传截图（Retina 2x）
 
@@ -42,13 +42,14 @@ pnpm install
 pnpm typecheck
 pnpm test
 
-# 同时构建 Chrome MV3 与 Safari MV3 产物
+# 同时构建 Chrome/Edge、Safari 与 Firefox MV3 产物
 pnpm build:all
 ```
 
 构建产物位置：
-- Chrome 加载目录：`dist/chrome-mv3`（在 `chrome://extensions` 开启开发者模式 → 加载已解压的扩展程序）
-- Safari Web Extension 目录：`dist/safari-mv3`
+- **Chrome / Microsoft Edge**：`dist/chrome-mv3`（在 `chrome://extensions` 或 `edge://extensions` 开启开发者模式 → 加载已解压的扩展程序，Edge 与 Chrome 共用同一套原生 Side Panel + MV3 产物）
+- **Firefox（140+）**：`dist/firefox-mv3`（在 `about:debugging#/runtime/this-firefox` 点击「临时载入附加组件」并选择 `dist/firefox-mv3/manifest.json`，点击工具栏图标或使用侧边栏快捷键即可呼出原生 Sidebar；如需启用 Native Messaging，macOS 清单需置于 `~/Library/Application Support/Mozilla/NativeMessagingHosts/com.voiceinput.browser_bridge.json` 并配置 `"allowed_extensions": ["browser-extension@voiceinput.app"]`）
+- **Safari Web Extension**：`dist/safari-mv3`
 
 ## 生成并编译 macOS Safari Web Extension Xcode 工程
 
@@ -63,7 +64,7 @@ pnpm build:all
 在真实 macOS RPC Helper / MCP 尚未合入前，可启动内置的协议 v1.0 Mock 服务进行完整端到端联调：
 
 ```bash
-pnpm dev:mock-helper
+pnpm mock-helper
 ```
 
 Mock 服务监听 `ws://127.0.0.1:19210/ws`，支持普通多步任务（如抖音搜索）、高风险审批（指令含「发送/提交/支付/删除」）、人工接管（指令含「登录/验证」）、本地语音流模拟及服务中断恢复场景。

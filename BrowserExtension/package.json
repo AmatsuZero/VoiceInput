@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "VoiceInput cross-browser (Chrome + Safari) natural-language automation extension",
+  "description": "VoiceInput cross-browser (Chrome / Edge + Safari + Firefox) natural-language automation extension",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -13,7 +13,8 @@
     "test:ui": "vitest run tests/ui",
     "build:chrome": "node scripts/build-extension.mjs --target chrome",
     "build:safari": "node scripts/build-extension.mjs --target safari",
-    "build:all": "pnpm build:chrome && pnpm build:safari",
+    "build:firefox": "node scripts/build-extension.mjs --target firefox",
+    "build:all": "pnpm build:chrome && pnpm build:safari && pnpm build:firefox",
     "build:safari-xcode": "bash scripts/build-safari.sh",
     "mock-helper": "node --experimental-strip-types tools/mock-rpc-helper/server.ts"
   },
