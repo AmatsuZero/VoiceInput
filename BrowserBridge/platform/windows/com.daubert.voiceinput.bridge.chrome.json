@@ -1,0 +1,9 @@
+{
+  "name": "com.voiceinput.browser_bridge",
+  "description": "VoiceInput Unified Browser MCP & Agent Bridge (Thin Native Messaging Shim)",
+  "path": "C:\\Program Files\\VoiceInput\\voiceinput-bridge.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://REPLACE_WITH_PRODUCTION_EXTENSION_ID/"
+  ]
+}

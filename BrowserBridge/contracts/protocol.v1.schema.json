@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voiceinput.local/schemas/browser-bridge/protocol.v1.schema.json",
+  "title": "VoiceInput Browser Bridge Wire Protocol v1.0",
+  "description": "Shared bidirectional UTF-8 JSON envelope between VoiceInput BrowserExtension (Chrome + Safari) and voiceinput-bridge daemon. Max serialized envelope size is strictly 800 KB (819200 bytes) to remain safely below Chrome Native Messaging 1 MB limit.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocolVersion", "msgId", "timestamp", "type", "payload"],
+  "properties": {
+    "protocolVersion": {
+      "const": "1.0"
+    },
+    "msgId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "timestamp": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "type": {
+      "$ref": "#/$defs/MessageType"
+    },
+    "payload": {
+      "type": "object"
+    },
+    "chunk": {
+      "$ref": "#/$defs/ChunkHeader"
+    }
+  },
+  "$defs": {
+    "MessageType": {
+      "type": "string",
+      "enum": [
+        "hello",
+        "hello.ack",
+        "pair.challenge",
+        "pair.confirm",
+        "ping",
+        "pong",
+        "service.status",
+        "task.start",
+        "task.external_request",
+        "task.external_accept",
+        "task.external_reject",
+        "task.cancel",
+        "task.resume",
+        "task.discard",
+        "task.scope_update",
+        "task.event",
+        "command.exec",
+        "command.result",
+        "command.abort",
+        "command.query_cache",
+        "approval.request",
+        "approval.respond",
+        "approval.expired",
+        "takeover.request",
+        "takeover.resume",
+        "voice.start",
+        "voice.stop",
+        "voice.cancel",
+        "voice.transcript",
+        "voice.status"
+      ]
+    },
+    "ChunkHeader": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chunkGroupId", "chunkIndex", "chunkTotal"],
+      "properties": {
+        "chunkGroupId": { "type": "string", "minLength": 1 },
+        "chunkIndex": { "type": "integer", "minimum": 0 },
+        "chunkTotal": { "type": "integer", "minimum": 1, "maximum": 64 }
+      }
+    },
+    "BrowserAction": {
+      "type": "string",
+      "enum": [
+        "open_tab",
+        "switch_tab",
+        "close_tab",
+        "navigate",
+        "go_back",
+        "snapshot",
+        "screenshot",
+        "click",
+        "type",
+        "press_key",
+        "scroll",
+        "select_option",
+        "hover",
+        "wait_for",
+        "extract_text"
+      ]
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "TASK_BUSY",
+        "STALE_REF",
+        "ELEMENT_NOT_VISIBLE",
+        "DOMAIN_BLOCKED",
+        "TAB_OUT_OF_SCOPE",
+        "APPROVAL_REQUIRED",
+        "APPROVAL_REJECTED",
+        "APPROVAL_TIMEOUT",
+        "TAKEOVER_REQUIRED",
+        "TAKEOVER_TIMEOUT",
+        "RATE_LIMITED",
+        "STOPPED",
+        "TASK_CANCELLED",
+        "UNSOLICITED_TASK_REJECTED",
+        "EXTENSION_DISCONNECTED",
+        "TRANSPORT_TIMEOUT",
+        "UNCERTAIN_SIDE_EFFECT",
+        "VOICE_UNAVAILABLE",
+        "VOICE_BUSY",
+        "VOICE_INTERRUPTED",
+        "SERVICE_CRASH_LOOP",
+        "SERVICE_STOPPED_BY_USER",
+        "PAYLOAD_TOO_LARGE",
+        "PAIRING_REQUIRED",
+        "PAIRING_LOCKED",
+        "INVALID_MESSAGE"
+      ]
+    }
+  }
+}
