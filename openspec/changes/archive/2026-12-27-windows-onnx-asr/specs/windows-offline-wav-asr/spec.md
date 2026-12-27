@@ -1,3 +1,7 @@
+## Purpose
+
+Provide local CPU transcription for supported WAV files on Windows x64 through VoiceInput's file-transcription interface.
+
 ## ADDED Requirements
 
 ### Requirement: Offline WAV transcription on Windows
