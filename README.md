@@ -19,7 +19,7 @@ VoiceInput 是一款桌面语音输入与浏览器操作助手。在 Mac 上按�
 
 在 macOS 上解压并启动 `VoiceInput.app`，跟随首次运行引导授予麦克风和所需的语音识别权限，再在任意文本框试用默认快捷键 `⌥ Space`。需要直接填入文字时可授予辅助功能权限，也可使用剪贴板粘贴。系统若提示缺少语音资产，可在引导中下载。
 
-浏览器扩展需要本机 BrowserBridge 配对，并通过 MCP 连接 Agent。当前 macOS Preview 的 BrowserBridge 可按下方步骤单独构建。页面操作受标签页范围和站点规则约束，提交表单等高风险操作会暂停等待确认。加载和连接方式见[扩展文档](BrowserExtension/README.md)及 [Bridge 接入文档](BrowserBridge/INTEGRATION.md)。
+浏览器扩展需要本机 BrowserBridge 配对，并通过 MCP 连接 Agent。如果手上的预览包没有附带 BrowserBridge，可按下方步骤单独构建。页面操作受标签页范围和站点规则约束，提交表单等高风险操作会暂停等待确认。加载和连接方式见[扩展文档](BrowserExtension/README.md)及 [Bridge 接入文档](BrowserBridge/INTEGRATION.md)。
 
 ## 从源码构建
 
@@ -27,9 +27,12 @@ VoiceInput 是一款桌面语音输入与浏览器操作助手。在 Mac 上按�
 
 ### macOS App
 
-使用 Apple Silicon、Xcode 27.3 和 XcodeGen。构建路径保持在当前 checkout 内，便于多个 worktree 并行使用。
+使用 Apple Silicon、Xcode 27.3 和 XcodeGen。包含应用控制面板的版本还需要 Go 1.26、Node.js 24 和 pnpm 12。构建路径保持在当前 checkout 内，便于多个 worktree 并行使用。
 
 ```bash
+if [ -f pnpm-workspace.yaml ]; then
+  pnpm install --frozen-lockfile
+fi
 xcodegen generate --spec project.yml
 xcodebuild -project VoiceInput.xcodeproj -scheme VoiceInput \
   -configuration Debug -destination 'platform=macOS,arch=arm64' \
