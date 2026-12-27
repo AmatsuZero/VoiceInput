@@ -6,9 +6,9 @@
   const VIDEOS = {
     website: {
       aspect: 'landscape',
-      ratio: '1920×1080 · 16:9',
-      duration: '73.05 秒',
-      size: '4.8 MB · -15.0 LUFS',
+      ratio: '1080p · 16:9',
+      duration: '73 秒',
+      size: 'macOS & Windows',
       title: '官网跨平台完整宣传片',
       desc: '采用中性跨平台视觉（支持 macOS 与 Windows），系统展示一键唤起全局听写、口语自动去口癖润色、支持所有主流浏览器的本地 Agent 控页与高风险逐次确认、多人会议实时声纹分离、粤语及多地方言精准转写与 100% 离线隐私闭环。',
       src: `${CDN_BASE}/videos/VoiceInput_Website_Promo_16x9_zh.mp4`,
@@ -22,9 +22,9 @@
     },
     macos: {
       aspect: 'landscape',
-      ratio: '1920×1080 · 16:9',
-      duration: '29.06 秒',
-      size: '2.2 MB · -14.7 LUFS',
+      ratio: '1080p · 16:9',
+      duration: '29 秒',
+      size: '纯 macOS + Safari',
       title: 'Mac App Store 预览片（纯 macOS 合规版）',
       desc: '严格控制在苹果 App Store 30 秒审核上限内，采用纯 macOS 菜单栏与窗口视觉，展示 Option + Space 快捷听写、纯 Safari 扩展本地语音控页与 0 Bytes 云端上传隐私架构。',
       src: `${CDN_BASE}/videos/VoiceInput_AppStore_Preview_16x9_zh.mp4`,
@@ -38,9 +38,9 @@
     },
     windows: {
       aspect: 'landscape',
-      ratio: '1920×1080 · 16:9',
-      duration: '31.55 秒',
-      size: '2.4 MB · -14.9 LUFS',
+      ratio: '1080p · 16:9',
+      duration: '31 秒',
+      size: 'Windows 11 原生',
       title: 'Windows 11 原生视觉预览片',
       desc: '专为 Windows 与 Microsoft Store 打造的独立预览片，采用 Windows 11 居中任务栏与原生窗口控件，参考主流竞品避开 Win + H / Alt + Space 冲突，默认展示 Ctrl + Win 热键（可自定义）及全主流浏览器控页能力。',
       src: `${CDN_BASE}/videos/VoiceInput_Windows_Preview_16x9_zh.mp4`,
@@ -54,9 +54,9 @@
     },
     vertical: {
       aspect: 'portrait',
-      ratio: '1080×1920 · 9:16',
-      duration: '47.72 秒',
-      size: '3.2 MB · -15.3 LUFS',
+      ratio: '1080p · 9:16',
+      duration: '47 秒',
+      size: '移动端竖屏',
       title: '抖音 / 短视频竖屏信息流投放版',
       desc: '原生 9:16 竖屏重排并严守短视频右侧互动按钮与底部文案安全区，开场 3 秒强钩子直击跨平台打字慢痛点，高密度浓缩双平台离线输入、全主流浏览器语音控页、多地方言与说话人区分。',
       src: `${CDN_BASE}/videos/VoiceInput_Vertical_Ad_9x16_zh.mp4`,
@@ -159,15 +159,17 @@
   const infoTitle = document.getElementById('video-info-title');
   const infoDesc = document.getElementById('video-info-desc');
   const highlightsList = document.getElementById('video-highlights');
-  const downloadBtn = document.getElementById('video-download-btn');
-  const copyVideoBtn = document.getElementById('copy-video-url-btn');
+  const playToggleBtn = document.getElementById('video-play-btn');
+  const playToggleLabel = playToggleBtn ? playToggleBtn.querySelector('span') : null;
 
-  let currentVideoKey = 'website';
+  function syncPlayButtonState() {
+    if (!playToggleLabel || !mainVideo) return;
+    playToggleLabel.textContent = mainVideo.paused ? '立即播放演示' : '暂停演示';
+  }
 
   function selectVideo(key, autoplay = false) {
     const item = VIDEOS[key];
     if (!item || !mainVideo || !mainVideoSource) return;
-    currentVideoKey = key;
 
     videoTabs.forEach((tab) => {
       const active = tab.getAttribute('data-video') === key;
@@ -181,7 +183,6 @@
     if (specSize) specSize.textContent = item.size;
     if (infoTitle) infoTitle.textContent = item.title;
     if (infoDesc) infoDesc.textContent = item.desc;
-    if (downloadBtn) downloadBtn.setAttribute('href', item.src);
 
     if (highlightsList) {
       highlightsList.innerHTML = '';
@@ -198,6 +199,7 @@
     mainVideo.load();
 
     if (playOverlay) playOverlay.classList.remove('is-hidden');
+    syncPlayButtonState();
     if (autoplay) {
       mainVideo.play().catch(() => {});
     }
@@ -216,16 +218,24 @@
     });
     mainVideo.addEventListener('play', () => {
       playOverlay.classList.add('is-hidden');
+      syncPlayButtonState();
+    });
+    mainVideo.addEventListener('pause', () => {
+      syncPlayButtonState();
     });
     mainVideo.addEventListener('ended', () => {
       playOverlay.classList.remove('is-hidden');
+      syncPlayButtonState();
     });
   }
 
-  if (copyVideoBtn) {
-    copyVideoBtn.addEventListener('click', () => {
-      const item = VIDEOS[currentVideoKey];
-      if (item) copyText(item.src, '已复制当前视频的 jsDelivr CDN 播放链接');
+  if (playToggleBtn && mainVideo) {
+    playToggleBtn.addEventListener('click', () => {
+      if (mainVideo.paused) {
+        mainVideo.play().catch(() => {});
+      } else {
+        mainVideo.pause();
+      }
     });
   }
 

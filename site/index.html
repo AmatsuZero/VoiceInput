@@ -141,10 +141,10 @@
     <section class="section section-dark" id="videos">
       <div class="container">
         <div class="section-head section-head-dark">
-          <span class="eyebrow">官方宣传片矩阵 · jsDelivr 全球 CDN 流畅播放</span>
-          <h2>一套同源视觉，覆盖官网、商店与竖屏投放</h2>
+          <span class="eyebrow">官方产品演示</span>
+          <h2>覆盖 macOS、Windows 与移动端的多视角产品演示</h2>
           <p>
-            点击下方频道即可切换播放 4 支简体中文宣传成片（H.264 1080p + AAC 48 kHz），支持原速拖动进度条、全屏观看及 CDN 原片直链下载。
+            点击下方切换不同平台与画幅的产品演示视频，直观体验毫秒级端侧离线听写、自动去口癖润色与全主流浏览器本地语音控页。
           </p>
         </div>
 
@@ -199,6 +199,7 @@
               <video
                 id="main-video"
                 controls
+                controlsList="nodownload"
                 playsinline
                 preload="metadata"
                 poster="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/posters/poster_website_16x9.jpg"
@@ -208,7 +209,7 @@
                   src="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/videos/VoiceInput_Website_Promo_16x9_zh.mp4"
                   type="video/mp4"
                 />
-                当前浏览器不支持 HTML5 视频播放，请点击右侧下载按钮查看原片。
+                当前浏览器不支持 HTML5 视频播放，请升级至最新版本浏览器后观看。
               </video>
               <button
                 type="button"
@@ -227,9 +228,9 @@
 
           <aside class="video-info-panel">
             <div class="video-badge-row">
-              <span class="spec-badge" id="video-spec-ratio">1920×1080 · 16:9</span>
-              <span class="spec-badge" id="video-spec-duration">73.05 秒</span>
-              <span class="spec-badge" id="video-spec-size">4.8 MB · -15.0 LUFS</span>
+              <span class="spec-badge" id="video-spec-ratio">1080p · 16:9</span>
+              <span class="spec-badge" id="video-spec-duration">73 秒</span>
+              <span class="spec-badge" id="video-spec-size">macOS &amp; Windows</span>
             </div>
 
             <h3 class="video-info-title" id="video-info-title">官网跨平台完整宣传片</h3>
@@ -248,38 +249,15 @@
             </div>
 
             <div class="video-actions">
-              <a
-                class="btn btn-primary"
-                id="video-download-btn"
-                href="https://cdn.jsdelivr.net/gh/AmatsuZero/VoiceInput-assets@main/videos/VoiceInput_Website_Promo_16x9_zh.mp4"
-                target="_blank"
-                rel="noopener noreferrer"
-                download
-              >
+              <button type="button" class="btn btn-primary" id="video-play-btn">
                 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"
-                  />
+                  <polygon fill="currentColor" points="7,5 19,12 7,19" />
                 </svg>
-                <span>下载 MP4 原片</span>
-              </a>
-              <button type="button" class="btn btn-outline-light" id="copy-video-url-btn">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="9" y="9" width="13" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.8" />
-                  <path
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.8"
-                    d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
-                  />
-                </svg>
-                <span>复制 CDN 链接</span>
+                <span>立即播放演示</span>
               </button>
+              <a class="btn btn-outline-light" href="#features">
+                <span>探索核心能力</span>
+              </a>
             </div>
           </aside>
         </div>
@@ -786,11 +764,9 @@
             </a>
             <a
               class="btn btn-outline-light btn-lg"
-              href="https://github.com/AmatsuZero/VoiceInput-assets"
-              target="_blank"
-              rel="noopener noreferrer"
+              href="#benchmarks"
             >
-              浏览全部宣传素材包
+              查看实测性能报告
             </a>
           </div>
         </div>
@@ -813,9 +789,7 @@
         >
           浏览器扩展
         </a>
-        <a href="https://github.com/AmatsuZero/VoiceInput-assets" target="_blank" rel="noopener noreferrer">
-          媒体 CDN 仓
-        </a>
+        <a href="#privacy">隐私架构</a>
         <a href="#top">返回顶部</a>
       </div>
     </div>
