@@ -122,7 +122,10 @@ async function run() {
   await bundleScript(`src/targets/${target}/background.ts`, 'background.js', 'es');
 
   // 3. Content script (IIFE so Chrome & Safari content_scripts execute cleanly without ESM issues)
-  await bundleScript(`src/targets/${target}/content.ts`, 'content.js', 'iife');
+  const contentEntry = fs.existsSync(path.join(rootDir, `src/targets/${target}/content.tsx`))
+    ? `src/targets/${target}/content.tsx`
+    : `src/targets/${target}/content.ts`;
+  await bundleScript(contentEntry, 'content.js', 'iife');
 
   // 4. Target UI surfaces
   if (target === 'chrome') {

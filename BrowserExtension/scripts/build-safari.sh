@@ -17,12 +17,12 @@ mkdir -p "${OUT_XCODE_DIR}"
 echo "[build-safari] Converting ${SAFARI_DIST} into macOS Safari Web Extension Xcode project..."
 xcrun safari-web-extension-converter "${SAFARI_DIST}" \
   --project-location "${OUT_XCODE_DIR}" \
-  --app-name "VoiceInput Safari Extension" \
-  --bundle-identifier "com.voiceinput.safari-extension" \
+  --app-name "VoiceInputSafariExtension" \
+  --bundle-identifier "com.voiceinput.VoiceInputSafariExtension" \
   --macos-only \
   --swift \
   --no-open \
   --no-prompt \
   --force
 
-echo "[build-safari] Xcode project generated at: ${OUT_XCODE_DIR}/VoiceInput Safari Extension"
+echo "[build-safari] Xcode project generated at: ${OUT_XCODE_DIR}/VoiceInputSafariExtension"
