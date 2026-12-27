@@ -13,6 +13,8 @@ type WindowSummary struct {
 // AgentAvailability describes one local external agent status in hello.ack.
 type AgentAvailability struct {
 	ID      string `json:"id"`      // "claude-code" | "codex"
+	Label   string `json:"label"`   // "Claude Code" | "Codex"
+	Ready   bool   `json:"ready"`   // true when Status == "ready"
 	Status  string `json:"status"`  // "ready" | "not_installed" | "not_logged_in" | "sandbox_unsupported"
 	Version string `json:"version,omitempty"`
 	Reason  string `json:"reason,omitempty"`
@@ -46,37 +48,45 @@ type HelloPayload struct {
 	ExtensionVersion string          `json:"extensionVersion"`
 	Transport        string          `json:"transport"` // "native_messaging" | "websocket"
 	DeviceToken      string          `json:"deviceToken,omitempty"`
+	PairToken        string          `json:"pairToken,omitempty"`
 	SafariToken      string          `json:"safariToken,omitempty"`
 	ActiveTaskID     string          `json:"activeTaskId,omitempty"`
 	Windows          []WindowSummary `json:"windows,omitempty"`
+	WindowIDs        []int           `json:"windowIds,omitempty"`
 }
 
 // HelloAckPayload is returned by daemon after authenticating hello.
 type HelloAckPayload struct {
 	ProtocolVersion string                  `json:"protocolVersion"`
 	DaemonVersion   string                  `json:"daemonVersion"`
+	HelperVersion   string                  `json:"helperVersion"`
 	AvailableAgents []AgentAvailability     `json:"availableAgents"`
 	VoiceAvailable  bool                    `json:"voiceAvailable"`
 	ActiveTask      *ActiveTaskSummary      `json:"activeTask"`
 	InterruptedTask *InterruptedTaskSummary `json:"interruptedTask,omitempty"`
+	PairToken       string                  `json:"pairToken,omitempty"`
 }
 
 // PairChallengePayload initiates 6-digit Chrome WS pairing.
 type PairChallengePayload struct {
-	ExpiresInSeconds int    `json:"expiresInSeconds"`
-	Hint             string `json:"hint,omitempty"`
+	Code              string `json:"code,omitempty"`
+	HelperFingerprint string `json:"helperFingerprint,omitempty"`
+	ExpiresInSeconds  int    `json:"expiresInSeconds"`
+	Hint              string `json:"hint,omitempty"`
 }
 
 // PairConfirmPayload verifies the 6-digit pairing code entered in Chrome Side Panel.
 type PairConfirmPayload struct {
 	Code             string `json:"code"`
 	ClientInstanceID string `json:"clientInstanceId"`
-	BrowserType      string `json:"browserType"`
+	BrowserType      string `json:"browserType,omitempty"`
+	Accepted         *bool  `json:"accepted,omitempty"`
 }
 
 // ServiceStatusPayload is emitted by thin shims or daemon when service cannot run normally.
 type ServiceStatusPayload struct {
-	State              string    `json:"state"` // "stopped_by_user" | "disabled" | "crash_loop" | "ready"
+	State              string    `json:"state"` // "healthy" | "degraded" | "crashed" | "stopped_by_user" | "disabled" | "crash_loop" | "ready"
+	VoiceAvailable     *bool     `json:"voiceAvailable,omitempty"`
 	Code               ErrorCode `json:"code,omitempty"`
 	Message            string    `json:"message"`
 	CrashCount         int       `json:"crashCount,omitempty"`
@@ -85,16 +95,42 @@ type ServiceStatusPayload struct {
 	CanManualRestart   bool      `json:"canManualRestart,omitempty"`
 }
 
+// TabContext carries active tab metadata from BrowserExtension task.start.
+type TabContext struct {
+	TabID    int    `json:"tabId"`
+	URL      string `json:"url"`
+	Title    string `json:"title"`
+	WindowID int    `json:"windowId,omitempty"`
+}
+
 // TaskStartPayload starts a browser automation task from the extension side panel.
 type TaskStartPayload struct {
-	TaskID        string `json:"taskId"`
-	SessionID     string `json:"sessionId"`
-	AgentID       string `json:"agentId"` // "claude-code" | "codex"
-	WindowID      int    `json:"windowId"`
-	AllowedTabIDs []int  `json:"allowedTabIds"`
-	Prompt        string `json:"prompt"`
-	CurrentURL    string `json:"currentUrl,omitempty"`
-	CurrentTitle  string `json:"currentTitle,omitempty"`
+	TaskID           string      `json:"taskId"`
+	SessionID        string      `json:"sessionId"`
+	ClientInstanceID string      `json:"clientInstanceId,omitempty"`
+	AgentID          string      `json:"agentId"` // "claude-code" | "codex"
+	WindowID         int         `json:"windowId"`
+	AllowedTabIDs    []int       `json:"allowedTabIds"`
+	Prompt           string      `json:"prompt"`
+	ActiveTabContext *TabContext `json:"activeTabContext,omitempty"`
+	CurrentURL       string      `json:"currentUrl,omitempty"`
+	CurrentTitle     string      `json:"currentTitle,omitempty"`
+}
+
+// EffectiveURL returns the task's starting URL from either activeTabContext or flat currentUrl.
+func (p TaskStartPayload) EffectiveURL() string {
+	if p.ActiveTabContext != nil && p.ActiveTabContext.URL != "" {
+		return p.ActiveTabContext.URL
+	}
+	return p.CurrentURL
+}
+
+// EffectiveTitle returns the task's starting title from either activeTabContext or flat currentTitle.
+func (p TaskStartPayload) EffectiveTitle() string {
+	if p.ActiveTabContext != nil && p.ActiveTabContext.Title != "" {
+		return p.ActiveTabContext.Title
+	}
+	return p.CurrentTitle
 }
 
 // TaskExternalRequestPayload asks the extension to register/authorize an external MCP client session.
@@ -172,14 +208,38 @@ type CommandExecPayload struct {
 	ApprovedRequestID string          `json:"approvedRequestId,omitempty"`
 }
 
+// CommandResultError mirrors BrowserExtension's nested command.result.error object.
+type CommandResultError struct {
+	Code    ErrorCode      `json:"code"`
+	Message string         `json:"message"`
+	Details map[string]any `json:"details,omitempty"`
+}
+
 // CommandResultPayload returns the outcome of a command.exec from the extension.
 type CommandResultPayload struct {
-	CmdID     string          `json:"cmdId"`
-	TaskID    string          `json:"taskId"`
-	OK        bool            `json:"ok"`
-	Data      json.RawMessage `json:"data,omitempty"`
-	ErrorCode ErrorCode       `json:"errorCode,omitempty"`
-	ErrorMsg  string          `json:"errorMessage,omitempty"`
+	CmdID     string              `json:"cmdId"`
+	TaskID    string              `json:"taskId"`
+	OK        bool                `json:"ok"`
+	Data      json.RawMessage     `json:"data,omitempty"`
+	Payload   json.RawMessage     `json:"payload,omitempty"`
+	ErrorCode ErrorCode           `json:"errorCode,omitempty"`
+	ErrorMsg  string              `json:"errorMessage,omitempty"`
+	Error     *CommandResultError `json:"error,omitempty"`
+}
+
+// Normalize harmonizes BrowserExtension's (`payload` + `error`) and legacy (`data` + `errorCode`) encodings.
+func (r *CommandResultPayload) Normalize() {
+	if len(r.Data) == 0 && len(r.Payload) > 0 {
+		r.Data = r.Payload
+	}
+	if r.Error != nil {
+		if r.ErrorCode == "" {
+			r.ErrorCode = r.Error.Code
+		}
+		if r.ErrorMsg == "" {
+			r.ErrorMsg = r.Error.Message
+		}
+	}
 }
 
 // CommandAbortPayload tells the extension to trip its <=100ms local stop breaker for taskId.
@@ -199,8 +259,12 @@ type ApprovalRequestPayload struct {
 	TaskID          string        `json:"taskId"`
 	CmdID           string        `json:"cmdId"`
 	TabID           int           `json:"tabId"`
+	Ref             int           `json:"ref,omitempty"`
+	RiskLevel       string        `json:"riskLevel,omitempty"`
 	Action          BrowserAction `json:"action"`
 	Domain          string        `json:"domain"`
+	ActionSummary   string        `json:"actionSummary,omitempty"`
+	ImpactNote      string        `json:"impactNote,omitempty"`
 	ElementLabel    string        `json:"elementLabel"`
 	PotentialImpact string        `json:"potentialImpact"`
 	AgentIntent     string        `json:"agentIntent"`
@@ -237,22 +301,27 @@ type TakeoverResumePayload struct {
 
 // VoiceControlPayload starts, stops, or cancels local VoiceInput dictation from the side panel.
 type VoiceControlPayload struct {
-	RequestID    string `json:"requestId"`
-	WindowID     int    `json:"windowId,omitempty"`
-	PolishMode   string `json:"polishMode,omitempty"` // "light" | "formal" | "raw"
-	LanguageHint string `json:"languageHint,omitempty"`
+	RequestID        string `json:"requestId,omitempty"`
+	ClientInstanceID string `json:"clientInstanceId,omitempty"`
+	WindowID         int    `json:"windowId,omitempty"`
+	TaskID           string `json:"taskId,omitempty"`
+	PolishMode       string `json:"polishMode,omitempty"` // "light" | "formal" | "raw"
+	LanguageHint     string `json:"languageHint,omitempty"`
 }
 
 // VoiceTranscriptPayload streams real-time VoiceInput dictation updates to the side panel.
 type VoiceTranscriptPayload struct {
-	RequestID       string    `json:"requestId"`
+	RequestID       string    `json:"requestId,omitempty"`
+	WindowID        int       `json:"windowId"`
 	Kind            string    `json:"kind"` // "level" | "partial" | "polishing" | "final" | "error"
 	Text            string    `json:"text,omitempty"`
 	RawText         string    `json:"rawText,omitempty"`
 	RmsDb           float64   `json:"rmsDb,omitempty"`
 	NormalizedLevel float64   `json:"normalizedLevel,omitempty"`
+	AudioLevel      float64   `json:"audioLevel,omitempty"`
 	DurationMs      int64     `json:"durationMs,omitempty"`
 	Code            ErrorCode `json:"code,omitempty"`
+	ErrorCode       ErrorCode `json:"errorCode,omitempty"`
 	Message         string    `json:"message,omitempty"`
 }
 

@@ -281,12 +281,27 @@ func (g *Gate) RequestTakeover(
 // HandleTakeoverResume completes a suspended takeover wait when user clicks "我已完成，继续执行".
 func (g *Gate) HandleTakeoverResume(resp protocol.TakeoverResumePayload) bool {
 	g.mu.Lock()
-	pt, ok := g.pendingTakeovers[resp.RequestID]
-	if !ok || pt.taskID != resp.TaskID {
+	var pt *pendingTakeover
+	var key string
+	if resp.RequestID != "" {
+		if found, ok := g.pendingTakeovers[resp.RequestID]; ok && found.taskID == resp.TaskID {
+			pt = found
+			key = resp.RequestID
+		}
+	} else if resp.TaskID != "" {
+		for id, cand := range g.pendingTakeovers {
+			if cand.taskID == resp.TaskID {
+				pt = cand
+				key = id
+				break
+			}
+		}
+	}
+	if pt == nil {
 		g.mu.Unlock()
 		return false
 	}
-	delete(g.pendingTakeovers, resp.RequestID)
+	delete(g.pendingTakeovers, key)
 	g.mu.Unlock()
 
 	select {

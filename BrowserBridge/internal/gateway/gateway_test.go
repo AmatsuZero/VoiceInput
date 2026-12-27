@@ -174,42 +174,46 @@ func TestGatewayRejectsSpoofedOriginAndHostAndSupportsChromePairingAndSafari(t *
 		t.Fatal(err)
 	}
 	_, msg2, err := conn.Read(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resEnv, err := protocol.DecodeEnvelope(msg2)
-	if err != nil || resEnv.Type != protocol.TypePairConfirm {
-		t.Fatalf("expected pair.confirm response, got %+v err=%v", resEnv, err)
-	}
-	var pairedResp struct {
-		OK          bool   `json:"ok"`
-		DeviceToken string `json:"deviceToken"`
-	}
-	_ = json.Unmarshal(resEnv.Payload, &pairedResp)
-	if !pairedResp.OK || pairedResp.DeviceToken == "" {
-		t.Fatalf("expected valid deviceToken, got %+v", pairedResp)
-	}
+		if err != nil {
+			t.Fatal(err)
+		}
+		resEnv, err := protocol.DecodeEnvelope(msg2)
+		if err != nil || resEnv.Type != protocol.TypeHelloAck {
+			t.Fatalf("expected hello.ack with pairToken after pair.confirm, got %+v err=%v", resEnv, err)
+		}
+		var pairedAck protocol.HelloAckPayload
+		_ = json.Unmarshal(resEnv.Payload, &pairedAck)
+		if pairedAck.PairToken == "" {
+			t.Fatalf("expected valid pairToken in hello.ack, got %+v", pairedAck)
+		}
 
-	// Send authenticated hello with deviceToken -> receive hello.ack.
-	hello2, _ := protocol.NewEnvelope(protocol.TypeHello, protocol.HelloPayload{
-		ClientInstanceID: "chrome_profile_1",
-		BrowserType:      "chrome",
-		ExtensionVersion: "0.1.0",
-		Transport:        "websocket",
-		DeviceToken:      pairedResp.DeviceToken,
-	})
-	b2, _ := hello2.Encode()
-	if err := conn.Write(ctx, websocket.MessageText, b2); err != nil {
-		t.Fatal(err)
-	}
-	_, msg3, err := conn.Read(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ackEnv, err := protocol.DecodeEnvelope(msg3)
-	if err != nil || ackEnv.Type != protocol.TypeHelloAck {
-		t.Fatalf("expected hello.ack, got %+v err=%v", ackEnv, err)
-	}
+		// Reconnect on /ws with pairToken -> immediate hello.ack without re-pairing!
+		conn2, _, err := websocket.Dial(ctx, fmt.Sprintf("ws://127.0.0.1:%d/ws", port), &websocket.DialOptions{
+			HTTPHeader: http.Header{"Origin": []string{"chrome-extension://abcdefghijklmnop"}},
+		})
+		if err != nil {
+			t.Fatalf("reconnect /ws failed: %v", err)
+		}
+		defer conn2.Close(websocket.StatusNormalClosure, "done")
+		hello2, _ := protocol.NewEnvelope(protocol.TypeHello, protocol.HelloPayload{
+			ClientInstanceID: "chrome_profile_1",
+			BrowserType:      "chrome",
+			ExtensionVersion: "0.1.0",
+			Transport:        "websocket",
+			PairToken:        pairedAck.PairToken,
+		})
+		b2, _ := hello2.Encode()
+		if err := conn2.Write(ctx, websocket.MessageText, b2); err != nil {
+			t.Fatal(err)
+		}
+		_, msg3, err := conn2.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ackEnv, err := protocol.DecodeEnvelope(msg3)
+		if err != nil || ackEnv.Type != protocol.TypeHelloAck {
+			t.Fatalf("expected hello.ack, got %+v err=%v", ackEnv, err)
+		}
 
 	// 4. Safari .appex connects with X-VoiceInput-Safari-Token (zero pairing needed!).
 	sConn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{

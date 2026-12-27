@@ -37,13 +37,15 @@ type SnapshotSignals struct {
 
 // SnapshotData is the structured result returned by the extension's snapshot atomic action.
 type SnapshotData struct {
-	SnapshotID string          `json:"snapshotId"`
-	URL        string          `json:"url"`
-	Title      string          `json:"title"`
-	ScrollPct  int             `json:"scrollPct"`
-	Signals    SnapshotSignals `json:"signals"`
-	Elements   []RefMeta       `json:"elements"`
-	Compact    string          `json:"compactText,omitempty"`
+	SnapshotID  string          `json:"snapshotId"`
+	Generation  int             `json:"generation,omitempty"`
+	URL         string          `json:"url"`
+	Title       string          `json:"title"`
+	ScrollPct   int             `json:"scrollPct"`
+	Signals     SnapshotSignals `json:"signals"`
+	Elements    []RefMeta       `json:"elements"`
+	Compact     string          `json:"compactText,omitempty"`
+	TextExcerpt string          `json:"textExcerpt,omitempty"`
 }
 
 type storedSnapshot struct {
@@ -70,6 +72,9 @@ func NewSnapshotStore() *SnapshotStore {
 
 // Save replaces the previous snapshot for tabID and returns the compact LLM text view.
 func (s *SnapshotStore) Save(tabID int, data SnapshotData) string {
+	if data.SnapshotID == "" && data.Generation > 0 {
+		data.SnapshotID = fmt.Sprintf("gen_%d", data.Generation)
+	}
 	domain := ""
 	if u, err := url.Parse(data.URL); err == nil {
 		domain = u.Hostname()
@@ -168,6 +173,11 @@ func FormatCompactSnapshot(data SnapshotData) string {
 	}
 	if truncated {
 		b.WriteString("...[truncated to 3500-token budget; call browser_scroll to view further elements]\n")
+	}
+	if data.TextExcerpt != "" && b.Len()+len(data.TextExcerpt)+24 < MaxCompactSnapshotChars {
+		b.WriteString("[TextExcerpt]\n")
+		b.WriteString(data.TextExcerpt)
+		b.WriteByte('\n')
 	}
 	return b.String()
 }

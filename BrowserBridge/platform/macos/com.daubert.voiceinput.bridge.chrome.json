@@ -1,5 +1,5 @@
 {
-  "name": "com.daubert.voiceinput.bridge",
+  "name": "com.voiceinput.browser_bridge",
   "description": "VoiceInput Unified Browser MCP & Agent Bridge (Thin Native Messaging Shim)",
   "path": "/Applications/VoiceInput.app/Contents/Helpers/voiceinput-bridge",
   "type": "stdio",

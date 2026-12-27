@@ -136,6 +136,12 @@ func (o *Orchestrator) StartTask(ctx context.Context, clientID string, req proto
 	if req.SessionID == "" {
 		req.SessionID = protocol.NewID("sess")
 	}
+	if len(req.AllowedTabIDs) == 0 && req.ActiveTabContext != nil && req.ActiveTabContext.TabID > 0 {
+		req.AllowedTabIDs = []int{req.ActiveTabContext.TabID}
+	}
+	if req.WindowID == 0 && req.ActiveTabContext != nil && req.ActiveTabContext.WindowID > 0 {
+		req.WindowID = req.ActiveTabContext.WindowID
+	}
 
 	clientInfo, ok := o.registry.Get(clientID)
 	if !ok {
@@ -163,11 +169,11 @@ func (o *Orchestrator) StartTask(ctx context.Context, clientID string, req proto
 			msg = ce.Message
 		}
 		o.sendErrorEvent(clientID, req.TaskID, req.SessionID, req.WindowID, code, msg)
-		return
-	}
+			return
+		}
 
-	o.runTaskWithLease(lease, ad, req.Prompt, req.CurrentURL, req.CurrentTitle, resumeID)
-}
+		o.runTaskWithLease(lease, ad, req.Prompt, req.EffectiveURL(), req.EffectiveTitle(), resumeID)
+	}
 
 // ResumeInterruptedTask handles user clicking "继续任务" (`task.resume`) after inspecting the page (§4.3).
 func (o *Orchestrator) ResumeInterruptedTask(ctx context.Context, clientID string, req protocol.TaskResumePayload) {
@@ -270,7 +276,7 @@ func (o *Orchestrator) runTaskWithLease(
 
 	var muSess sync.Mutex
 	agentSessID := resumeAgentSessionID
-	gotDone := false
+	doneMessage := ""
 
 	handle, err := ad.StartTurn(lease.Ctx, TurnRequest{
 		TaskID:               lease.TaskID,
@@ -308,12 +314,8 @@ func (o *Orchestrator) runTaskWithLease(
 				})
 			case EventDone:
 				muSess.Lock()
-				gotDone = true
+				doneMessage = ev.Text
 				muSess.Unlock()
-				o.sendTaskEvent(lease, protocol.TaskEventPayload{
-					Kind:    "done",
-					Message: ev.Text,
-				})
 			case EventError:
 				o.sendTaskEvent(lease, protocol.TaskEventPayload{
 					Kind:      "error",
@@ -361,7 +363,7 @@ func (o *Orchestrator) runTaskWithLease(
 
 		muSess.Lock()
 		finalAgentSessID := agentSessID
-		alreadyDone := gotDone
+		finalDoneMessage := doneMessage
 		muSess.Unlock()
 
 		if wasCancelled {
@@ -406,12 +408,13 @@ func (o *Orchestrator) runTaskWithLease(
 		if o.journal != nil {
 			_ = o.journal.Clear()
 		}
+		// Strict happens-before: release singleton lease BEFORE emitting task.event(done)
+		// so back-to-back tasks from the UI never hit a spurious TASK_BUSY race.
 		o.leases.ReleaseTask(lease.TaskID)
-		if !alreadyDone {
-			o.sendTaskEvent(lease, protocol.TaskEventPayload{
-				Kind: "done",
-			})
-		}
+		o.sendTaskEvent(lease, protocol.TaskEventPayload{
+			Kind:    "done",
+			Message: finalDoneMessage,
+		})
 	}()
 }
 
@@ -458,3 +461,4 @@ func (o *Orchestrator) sendErrorEvent(clientID, taskID, sessionID string, window
 		_ = o.registry.SendTo(clientID, env)
 	}
 }
+	// Note: replaced below

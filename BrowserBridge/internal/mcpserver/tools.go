@@ -360,28 +360,39 @@ func (s *Core) registerTools(srv *mcp.Server, sc sessionContext) {
 			maxEl = 150
 		}
 		compact, snapData, err := s.captureSnapshot(ctx, lease, tabID, in.Mode, maxEl)
-		if err != nil {
-			s.emitAudit(lease, "browser_snapshot", nil, start, err)
-			return errResult(err), nil, nil
-		}
-		// Automatically escalate login wall or captcha signals to Way-A human takeover (§10.2)!
-		if snapData.Signals.LoginWall || snapData.Signals.Captcha {
-			reason := "页面检测到登录拦截或验证码，需要你先在浏览器中手动完成验证。"
-			if err := s.gate.RequestTakeover(lease.Ctx, lease.ClientInstanceID, protocol.TakeoverRequestPayload{
-				TaskID: lease.TaskID,
-				TabID:  tabID,
-				Reason: reason,
-			}, s.makeKeepAlive(req)); err != nil {
-				s.emitAudit(lease, "browser_snapshot", map[string]any{"takeover": true}, start, err)
-				return errResult(err), nil, nil
-			}
-			// Re-snapshot cleanly after human finished login/captcha!
-			compact, _, err = s.captureSnapshot(ctx, lease, tabID, in.Mode, maxEl)
+			takeoverNeeded := false
+			takeoverReason := "页面检测到登录拦截或验证码，需要你先在浏览器中手动完成验证。"
 			if err != nil {
-				s.emitAudit(lease, "browser_snapshot", nil, start, err)
-				return errResult(err), nil, nil
+				var ce *protocol.CodedError
+				if errors.As(err, &ce) && ce.Code == protocol.ErrTakeoverRequired {
+					takeoverNeeded = true
+					if ce.Message != "" {
+						takeoverReason = ce.Message
+					}
+				} else {
+					s.emitAudit(lease, "browser_snapshot", nil, start, err)
+					return errResult(err), nil, nil
+				}
+			} else if snapData.Signals.LoginWall || snapData.Signals.Captcha {
+				takeoverNeeded = true
 			}
-		}
+			// Automatically escalate login wall or captcha signals to Way-A human takeover (§10.2)!
+			if takeoverNeeded {
+				if err := s.gate.RequestTakeover(lease.Ctx, lease.ClientInstanceID, protocol.TakeoverRequestPayload{
+					TaskID: lease.TaskID,
+					TabID:  tabID,
+					Reason: takeoverReason,
+				}, s.makeKeepAlive(req)); err != nil {
+					s.emitAudit(lease, "browser_snapshot", map[string]any{"takeover": true}, start, err)
+					return errResult(err), nil, nil
+				}
+				// Re-snapshot cleanly after human finished login/captcha!
+				compact, snapData, err = s.captureSnapshot(ctx, lease, tabID, in.Mode, maxEl)
+				if err != nil {
+					s.emitAudit(lease, "browser_snapshot", nil, start, err)
+					return errResult(err), nil, nil
+				}
+			}
 		s.emitAudit(lease, "browser_snapshot", map[string]any{"elements": len(snapData.Elements)}, start, nil)
 		return textOK(compact), nil, nil
 	})
@@ -410,11 +421,24 @@ func (s *Core) registerTools(srv *mcp.Server, sc sessionContext) {
 			return errResult(finalErr), nil, nil
 		}
 		var img struct {
-			DataBase64 string `json:"dataBase64"`
-			MIMEType   string `json:"mimeType"`
-		}
-		_ = json.Unmarshal(res.Data, &img)
-		if img.DataBase64 != "" {
+				DataBase64 string `json:"dataBase64"`
+				DataURL    string `json:"dataUrl"`
+				MIMEType   string `json:"mimeType"`
+			}
+			_ = json.Unmarshal(res.Data, &img)
+			if img.DataBase64 == "" && img.DataURL != "" {
+				if comma := strings.IndexByte(img.DataURL, ','); comma > 0 {
+					header := img.DataURL[:comma]
+					img.DataBase64 = img.DataURL[comma+1:]
+					if img.MIMEType == "" && strings.HasPrefix(header, "data:") {
+						rest := strings.TrimPrefix(header, "data:")
+						if semi := strings.IndexByte(rest, ';'); semi > 0 {
+							img.MIMEType = rest[:semi]
+						}
+					}
+				}
+			}
+			if img.DataBase64 != "" {
 			rawBytes, decErr := base64.StdEncoding.DecodeString(img.DataBase64)
 			if decErr == nil {
 				mime := img.MIMEType
@@ -448,13 +472,16 @@ func (s *Core) registerTools(srv *mcp.Server, sc sessionContext) {
 			return errResult(err), nil, nil
 		}
 		maxChars := in.MaxChars
-		if maxChars <= 0 {
-			maxChars = 8000
-		}
-		res, err := s.execSimpleAction(ctx, lease, tabID, protocol.ActionExtractText, map[string]any{
-			"selector": in.Selector,
-			"maxChars": maxChars,
-		}, 15000)
+			if maxChars <= 0 {
+				maxChars = 8000
+			}
+			extractParams := map[string]any{
+				"maxChars": maxChars,
+			}
+			if strings.TrimSpace(in.Selector) != "" {
+				extractParams["selector"] = in.Selector
+			}
+			res, err := s.execSimpleAction(ctx, lease, tabID, protocol.ActionExtractText, extractParams, 15000)
 		if err != nil || !res.OK {
 			finalErr := combineDriverErr(res, err)
 			s.emitAudit(lease, "browser_extract_text", nil, start, finalErr)
@@ -514,12 +541,13 @@ func (s *Core) registerTools(srv *mcp.Server, sc sessionContext) {
 			return errResult(err), nil, nil
 		}
 		out, err := s.execGuardedAction(ctx, req, lease, tabID, domain, protocol.ActionType, &meta, in.Submit, "", in.Intent, map[string]any{
-			"snapshotId": in.SnapshotID,
-			"ref":        in.Ref,
-			"text":       in.Text,
-			"clear":      in.Clear,
-			"submit":     in.Submit,
-		})
+				"snapshotId": in.SnapshotID,
+				"ref":        in.Ref,
+				"text":       in.Text,
+				"clear":      in.Clear,
+				"submit":     in.Submit,
+				"pressEnter": in.Submit,
+			})
 		s.emitAudit(lease, "browser_type", map[string]any{"ref": in.Ref, "host": domain, "submit": in.Submit}, start, err)
 		if err != nil {
 			return errResult(err), nil, nil
@@ -787,8 +815,12 @@ func (s *Core) captureSnapshot(
 		return "", safety.SnapshotData{}, fmt.Errorf("decode snapshot payload: %w", err)
 	}
 	if snap.SnapshotID == "" {
-		snap.SnapshotID = protocol.NewID("snap")
-	}
+			if snap.Generation > 0 {
+				snap.SnapshotID = fmt.Sprintf("gen_%d", snap.Generation)
+			} else {
+				snap.SnapshotID = protocol.NewID("snap")
+			}
+		}
 	compact := lease.Snapshots.Save(tabID, snap)
 	return compact, snap, nil
 }
@@ -831,16 +863,24 @@ func (s *Core) execGuardedAction(
 		return "User completed manual takeover. Latest page snapshot:\n" + compact, nil
 
 	case safety.RiskHigh:
-		out, err := s.gate.RequestApproval(lease.Ctx, lease.ClientInstanceID, protocol.ApprovalRequestPayload{
-			TaskID:          lease.TaskID,
-			CmdID:           cmdID,
-			TabID:           tabID,
-			Action:          action,
-			Domain:          domain,
-			ElementLabel:    decision.ElementLabel,
-			PotentialImpact: decision.PotentialImpact,
-			AgentIntent:     intent,
-		}, ref, s.makeKeepAlive(req))
+			actionSummary := fmt.Sprintf("执行 %s 操作：%s", action, decision.ElementLabel)
+			if decision.ElementLabel == "" {
+				actionSummary = fmt.Sprintf("执行高风险 %s 操作", action)
+			}
+			out, err := s.gate.RequestApproval(lease.Ctx, lease.ClientInstanceID, protocol.ApprovalRequestPayload{
+				TaskID:          lease.TaskID,
+				CmdID:           cmdID,
+				TabID:           tabID,
+				Ref:             ref,
+				RiskLevel:       "high",
+				Action:          action,
+				Domain:          domain,
+				ActionSummary:   actionSummary,
+				ImpactNote:      decision.PotentialImpact,
+				ElementLabel:    decision.ElementLabel,
+				PotentialImpact: decision.PotentialImpact,
+				AgentIntent:     intent,
+			}, ref, s.makeKeepAlive(req))
 		if err != nil {
 			return "", err
 		}
@@ -891,17 +931,22 @@ func (s *Core) execGuardedAction(
 
 	// Handle extension末梢复核 escalation (APPROVAL_REQUIRED / TAKEOVER_REQUIRED, §6.5 & §10.2)!
 	if !res.OK && res.ErrorCode == protocol.ErrApprovalRequired && approvedReqID == "" {
-		retryCmdID := protocol.NewID("cmd")
-		out, aerr := s.gate.RequestApproval(lease.Ctx, lease.ClientInstanceID, protocol.ApprovalRequestPayload{
-			TaskID:          lease.TaskID,
-			CmdID:           retryCmdID,
-			TabID:           tabID,
-			Action:          action,
-			Domain:          domain,
-			ElementLabel:    decision.ElementLabel,
-			PotentialImpact: "浏览器插件二次风险复核检测到高风险操作，需要确认后执行",
-			AgentIntent:     intent,
-		}, ref, s.makeKeepAlive(req))
+			retryCmdID := protocol.NewID("cmd")
+			actionSummary := fmt.Sprintf("执行 %s 操作：%s", action, decision.ElementLabel)
+			out, aerr := s.gate.RequestApproval(lease.Ctx, lease.ClientInstanceID, protocol.ApprovalRequestPayload{
+				TaskID:          lease.TaskID,
+				CmdID:           retryCmdID,
+				TabID:           tabID,
+				Ref:             ref,
+				RiskLevel:       "high",
+				Action:          action,
+				Domain:          domain,
+				ActionSummary:   actionSummary,
+				ImpactNote:      "浏览器插件二次风险复核检测到高风险操作，需要确认后执行",
+				ElementLabel:    decision.ElementLabel,
+				PotentialImpact: "浏览器插件二次风险复核检测到高风险操作，需要确认后执行",
+				AgentIntent:     intent,
+			}, ref, s.makeKeepAlive(req))
 		if aerr != nil {
 			return "", aerr
 		}

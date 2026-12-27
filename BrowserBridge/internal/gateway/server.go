@@ -78,6 +78,7 @@ func NewServer(opts Options) *Server {
 		pingInterval: opts.PingInterval,
 		mux:          http.NewServeMux(),
 	}
+	s.mux.HandleFunc("/ws", s.handleExtensionWS)
 	s.mux.HandleFunc("/ext/v1", s.handleExtensionWS)
 	s.mux.HandleFunc("/healthz", s.handleHealthz)
 	if opts.MCPHandler != nil {
@@ -267,6 +268,7 @@ type sessionTransport interface {
 func (s *Server) serveExtensionSession(ctx context.Context, tr sessionTransport, requireWSPairing bool, preAuthedSafari bool) {
 	assembler := protocol.NewChunkAssembler(30*time.Second, nil)
 	var clientID string
+	var pendingHello *protocol.HelloPayload
 	authed := false
 
 	sessionCtx, cancel := context.WithCancel(ctx)
@@ -337,57 +339,88 @@ func (s *Server) serveExtensionSession(ctx context.Context, tr sessionTransport,
 					return
 				}
 				if requireWSPairing {
-					ok := preAuthedSafari
-					if !ok && s.pairing != nil {
-						if hp.SafariToken != "" && s.pairing.ValidateSafariToken(hp.SafariToken) {
-							ok = true
-						} else if hp.DeviceToken != "" && s.pairing.ValidateDeviceToken(hp.ClientInstanceID, hp.DeviceToken) {
-							ok = true
+						ok := preAuthedSafari
+						candidateTok := hp.DeviceToken
+						if candidateTok == "" {
+							candidateTok = hp.PairToken
+						}
+						if !ok && s.pairing != nil {
+							if hp.SafariToken != "" && s.pairing.ValidateSafariToken(hp.SafariToken) {
+								ok = true
+							} else if candidateTok != "" && s.pairing.ValidateDeviceToken(hp.ClientInstanceID, candidateTok) {
+								ok = true
+							}
+						}
+						if !ok {
+							if s.pairing == nil {
+								return
+							}
+							code, expSec, perr := s.pairing.EnsureActiveCode()
+							if perr != nil {
+								s.sendCodedError(tr, perr)
+								return
+							}
+							hpCopy := hp
+							pendingHello = &hpCopy
+							chEnv, _ := protocol.NewEnvelope(protocol.TypePairChallenge, protocol.PairChallengePayload{
+								Code:              code,
+								HelperFingerprint: "voiceinput-bridge-v1",
+								ExpiresInSeconds:  expSec,
+								Hint:              "请核对 VoiceInput 桌面端显示的 6 位配对码并确认配对",
+							})
+							_ = tr.Send(chEnv)
+							continue
 						}
 					}
-					if !ok {
-						if s.pairing == nil {
-							return
-						}
-						_, expSec, perr := s.pairing.EnsureActiveCode()
-						if perr != nil {
-							s.sendCodedError(tr, perr)
-							return
-						}
-						chEnv, _ := protocol.NewEnvelope(protocol.TypePairChallenge, protocol.PairChallengePayload{
-							ExpiresInSeconds: expSec,
-							Hint:             "请在 Chrome 侧边面板输入 VoiceInput 桌面端显示的 6 位配对码",
-						})
-						_ = tr.Send(chEnv)
+					authed = true
+					clientID = hp.ClientInstanceID
+					s.registry.Register(hp, tr)
+					s.sendHelloAck(tr, "")
+					startPing()
+
+				case protocol.TypePairConfirm:
+					if !requireWSPairing || s.pairing == nil {
 						continue
 					}
-				}
-				authed = true
-				clientID = hp.ClientInstanceID
-				s.registry.Register(hp, tr)
-				s.sendHelloAck(tr)
-				startPing()
-
-			case protocol.TypePairConfirm:
-				if !requireWSPairing || s.pairing == nil {
-					continue
-				}
-				var pc protocol.PairConfirmPayload
-				if err := fullEnv.DecodePayload(&pc); err != nil {
-					s.sendCodedError(tr, err)
-					continue
-				}
-				tok, perr := s.pairing.ConfirmCode(pc.Code, pc.ClientInstanceID, pc.BrowserType)
-				if perr != nil {
-					s.sendCodedError(tr, perr)
-					continue
-				}
-				respEnv, _ := protocol.NewEnvelope(protocol.TypePairConfirm, map[string]any{
-					"ok":          true,
-					"deviceToken": tok,
-				})
-				_ = tr.Send(respEnv)
-			default:
+					var pc protocol.PairConfirmPayload
+					if err := fullEnv.DecodePayload(&pc); err != nil {
+						s.sendCodedError(tr, err)
+						continue
+					}
+					if pc.Accepted != nil && !*pc.Accepted {
+						s.sendCodedError(tr, protocol.NewCodedError(protocol.ErrPairingRequired, "pairing rejected by user"))
+						continue
+					}
+					browserType := pc.BrowserType
+					if browserType == "" && pendingHello != nil {
+						browserType = pendingHello.BrowserType
+					}
+					if browserType == "" {
+						browserType = "chrome"
+					}
+					tok, perr := s.pairing.ConfirmCode(pc.Code, pc.ClientInstanceID, browserType)
+					if perr != nil {
+						s.sendCodedError(tr, perr)
+						continue
+					}
+					hp := protocol.HelloPayload{
+						ClientInstanceID: pc.ClientInstanceID,
+						BrowserType:      browserType,
+						Transport:        "websocket",
+						DeviceToken:      tok,
+						PairToken:        tok,
+					}
+					if pendingHello != nil {
+						hp = *pendingHello
+						hp.DeviceToken = tok
+						hp.PairToken = tok
+					}
+					authed = true
+					clientID = hp.ClientInstanceID
+					s.registry.Register(hp, tr)
+					s.sendHelloAck(tr, tok)
+					startPing()
+				default:
 				s.sendCodedError(tr, protocol.NewCodedError(protocol.ErrPairingRequired, "hello handshake required first"))
 			}
 			continue
@@ -395,9 +428,11 @@ func (s *Server) serveExtensionSession(ctx context.Context, tr sessionTransport,
 
 		switch fullEnv.Type {
 		case protocol.TypePing:
-			pongEnv, _ := protocol.NewEnvelope(protocol.TypePong, map[string]any{})
-			_ = tr.Send(pongEnv)
-			s.registry.TouchPong(clientID)
+				pongEnv, _ := protocol.NewEnvelope(protocol.TypePong, map[string]any{
+					"serverTime": time.Now().UnixMilli(),
+				})
+				_ = tr.Send(pongEnv)
+				s.registry.TouchPong(clientID)
 		case protocol.TypePong:
 			s.registry.TouchPong(clientID)
 		default:
@@ -408,14 +443,21 @@ func (s *Server) serveExtensionSession(ctx context.Context, tr sessionTransport,
 	}
 }
 
-func (s *Server) sendHelloAck(tr ClientTransport) {
+func (s *Server) sendHelloAck(tr ClientTransport, issuedToken string) {
 	ack := protocol.HelloAckPayload{
 		ProtocolVersion: config.ProtocolVersion,
 		DaemonVersion:   config.Version,
+		HelperVersion:   config.Version,
 		AvailableAgents: []protocol.AgentAvailability{},
 	}
 	if s.ackProvider != nil {
 		ack = s.ackProvider()
+	}
+	if ack.HelperVersion == "" {
+		ack.HelperVersion = ack.DaemonVersion
+	}
+	if issuedToken != "" {
+		ack.PairToken = issuedToken
 	}
 	env, err := protocol.NewEnvelope(protocol.TypeHelloAck, ack)
 	if err == nil {

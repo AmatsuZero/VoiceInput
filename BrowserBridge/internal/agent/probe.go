@@ -35,7 +35,7 @@ var codexRequiredExecFlags = []string{
 
 // ProbeClaudeBinary verifies that the installed Claude Code CLI supports ALL required Fail-Closed flags.
 func ProbeClaudeBinary(ctx context.Context, bin string) protocol.AgentAvailability {
-	av := protocol.AgentAvailability{ID: "claude-code"}
+	av := protocol.AgentAvailability{ID: "claude-code", Label: "Claude Code"}
 	path, err := exec.LookPath(bin)
 	if err != nil {
 		av.Status = "not_installed"
@@ -74,12 +74,13 @@ func ProbeClaudeBinary(ctx context.Context, bin string) protocol.AgentAvailabili
 		return av
 	}
 	av.Status = "ready"
+	av.Ready = true
 	return av
 }
 
-// ProbeCodexBinary verifies that the installed Codex CLI supports ALL required Fail-Closed sandbox flags.
+// ProbeCodexBinary verifies that the installed Codex CLI supports ALL required Fail-Closed flags.
 func ProbeCodexBinary(ctx context.Context, bin string) protocol.AgentAvailability {
-	av := protocol.AgentAvailability{ID: "codex"}
+	av := protocol.AgentAvailability{ID: "codex", Label: "Codex"}
 	path, err := exec.LookPath(bin)
 	if err != nil {
 		av.Status = "not_installed"
@@ -119,6 +120,7 @@ func ProbeCodexBinary(ctx context.Context, bin string) protocol.AgentAvailabilit
 		return av
 	}
 	av.Status = "ready"
+	av.Ready = true
 	return av
 }
 

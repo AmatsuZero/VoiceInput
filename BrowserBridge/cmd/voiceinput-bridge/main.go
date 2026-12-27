@@ -254,9 +254,18 @@ func runDaemon(args []string) int {
 		if app.gwServer == nil {
 			return
 		}
-		env, err := protocol.NewEnvelope(protocol.TypeVoiceStatus, protocol.VoiceStatusPayload{
-			VoiceAvailable: avail,
-			Reason:         reason,
+		state := "healthy"
+		msg := "VoiceInput 本地语音服务已就绪"
+		if !avail {
+			state = "degraded"
+			msg = "本地语音引擎不可用，已自动回退为文字输入模式"
+		}
+		availCopy := avail
+		env, err := protocol.NewEnvelope(protocol.TypeServiceStatus, protocol.ServiceStatusPayload{
+			State:          state,
+			VoiceAvailable: &availCopy,
+			Code:           reason,
+			Message:        msg,
 		})
 		if err == nil {
 			app.gwServer.Registry().Broadcast(env)
@@ -404,6 +413,7 @@ func (a *daemonApp) buildHelloAck() protocol.HelloAckPayload {
 	return protocol.HelloAckPayload{
 		ProtocolVersion: config.ProtocolVersion,
 		DaemonVersion:   config.Version,
+		HelperVersion:   config.Version,
 		AvailableAgents: a.availableAgents(),
 		VoiceAvailable:  a.voiceAvailable(),
 		ActiveTask:      a.leases.ActiveSummary(),
@@ -452,6 +462,7 @@ func (a *daemonApp) handleExtensionEnvelope(ctx context.Context, clientID string
 	case protocol.TypeCommandResult:
 		var res protocol.CommandResultPayload
 		if err := env.DecodePayload(&res); err == nil && a.browserDriver != nil {
+			res.Normalize()
 			a.browserDriver.HandleCommandResult(res)
 		}
 	case protocol.TypeApprovalRespond:
@@ -493,9 +504,22 @@ func (a *daemonApp) handleExtensionEnvelope(ctx context.Context, clientID string
 	case protocol.TypeVoiceStart:
 		var req protocol.VoiceControlPayload
 		if err := env.DecodePayload(&req); err == nil && a.voiceProvider != nil {
+			if req.RequestID == "" {
+				req.RequestID = protocol.NewID("vreq")
+			}
 			if err := a.voiceProvider.StartDictation(ctx, req, func(ev protocol.VoiceTranscriptPayload) {
 				if a.gwServer == nil {
 					return
+				}
+				ev.WindowID = req.WindowID
+				if ev.AudioLevel == 0 && ev.NormalizedLevel > 0 {
+					ev.AudioLevel = ev.NormalizedLevel
+				}
+				if ev.ErrorCode == "" && ev.Code != "" {
+					ev.ErrorCode = ev.Code
+				}
+				if ev.Kind == "polishing" {
+					ev.Kind = "partial"
 				}
 				outEnv, err := protocol.NewEnvelope(protocol.TypeVoiceTranscript, ev)
 				if err == nil {
@@ -504,8 +528,10 @@ func (a *daemonApp) handleExtensionEnvelope(ctx context.Context, clientID string
 			}); err != nil && a.gwServer != nil {
 				outEnv, _ := protocol.NewEnvelope(protocol.TypeVoiceTranscript, protocol.VoiceTranscriptPayload{
 					RequestID: req.RequestID,
+					WindowID:  req.WindowID,
 					Kind:      "error",
 					Code:      protocol.ErrVoiceUnavailable,
+					ErrorCode: protocol.ErrVoiceUnavailable,
 					Message:   err.Error(),
 				})
 				_ = a.gwServer.Registry().SendTo(clientID, outEnv)
