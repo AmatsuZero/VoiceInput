@@ -183,6 +183,9 @@ jobs:
     name: Build Unsigned macOS App & Safari Extension (arm64)
     runs-on: macos-26
     timeout-minutes: 25
+    env:
+      VOICEINPUT_PREVIEW_PRODUCTS: ${{ github.workspace }}/build/preview-products/voiceinput
+      SAFARI_PREVIEW_PRODUCTS: ${{ github.workspace }}/build/preview-products/safari
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -210,7 +213,9 @@ jobs:
             -scheme VoiceInput \
             -configuration Release \
             -destination 'platform=macOS,arch=arm64' \
-            -derivedDataPath DerivedData \
+            -derivedDataPath "$GITHUB_WORKSPACE/DerivedData" \
+            -clonedSourcePackagesDirPath "$GITHUB_WORKSPACE/DerivedData/SourcePackages" \
+            CONFIGURATION_BUILD_DIR="$VOICEINPUT_PREVIEW_PRODUCTS" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -220,18 +225,17 @@ jobs:
 
       - name: Ad-hoc sign and archive VoiceInput.app
         run: |
-          mkdir -p build/out
-          APP_PATH="$(find DerivedData -name 'VoiceInput.app' -type d 2>/dev/null | head -n 1)"
-          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
-            echo "ERROR: VoiceInput.app not found in DerivedData:"
-            find DerivedData -maxdepth 4 -print || true
-            exit 1
-          fi
-          echo "Found VoiceInput.app at: $APP_PATH"
-          if [ -f "$APP_PATH/Contents/MacOS/voiceinput-mcp" ]; then
-            codesign --force --sign - "$APP_PATH/Contents/MacOS/voiceinput-mcp"
-          fi
+          APP_PATH="$VOICEINPUT_PREVIEW_PRODUCTS/VoiceInput.app"
+          for executable in VoiceInput voiceinput-mcp; do
+            if [ ! -x "$APP_PATH/Contents/MacOS/$executable" ]; then
+              echo "ERROR: Missing executable $APP_PATH/Contents/MacOS/$executable" >&2
+              exit 1
+            fi
+          done
+          codesign --force --sign - "$APP_PATH/Contents/MacOS/voiceinput-mcp"
           codesign --force --deep --sign - "$APP_PATH"
+          codesign --verify --deep --strict "$APP_PATH"
+          mkdir -p build/out
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" build/out/VoiceInput-macOS-arm64-unsigned.zip
           ls -lh build/out/VoiceInput-macOS-arm64-unsigned.zip
 
@@ -268,24 +272,39 @@ jobs:
             -scheme "VoiceInputSafariExtension" \
             -configuration Release \
             -destination 'platform=macOS,arch=arm64' \
-            -derivedDataPath safari-xcode/DerivedData \
+            -derivedDataPath "$GITHUB_WORKSPACE/BrowserExtension/safari-xcode/DerivedData" \
+            -clonedSourcePackagesDirPath "$GITHUB_WORKSPACE/BrowserExtension/safari-xcode/DerivedData/SourcePackages" \
+            CONFIGURATION_BUILD_DIR="$SAFARI_PREVIEW_PRODUCTS" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             ENABLE_HARDENED_RUNTIME=NO \
             build
-          SAFARI_APP="$(find safari-xcode/DerivedData -name 'VoiceInputSafariExtension.app' -type d 2>/dev/null | head -n 1)"
-          if [ -z "$SAFARI_APP" ] || [ ! -d "$SAFARI_APP" ]; then
-            echo "ERROR: VoiceInputSafariExtension.app not found"
-            find safari-xcode -maxdepth 4 -print || true
+
+      - name: Ad-hoc sign and archive Safari wrapper
+        run: |
+          SAFARI_APP="$SAFARI_PREVIEW_PRODUCTS/VoiceInputSafariExtension.app"
+          if [ ! -x "$SAFARI_APP/Contents/MacOS/VoiceInputSafariExtension" ]; then
+            echo "ERROR: Missing wrapper executable in $SAFARI_APP" >&2
             exit 1
           fi
-          echo "Found Safari wrapper at: $SAFARI_APP"
+          for extension in "$SAFARI_APP"/Contents/PlugIns/*.appex; do
+            if [ ! -d "$extension" ]; then
+              echo "ERROR: Missing Safari extension in $SAFARI_APP/Contents/PlugIns" >&2
+              exit 1
+            fi
+            executable="$(plutil -extract CFBundleExecutable raw -o - "$extension/Contents/Info.plist")"
+            if [ ! -x "$extension/Contents/MacOS/$executable" ]; then
+              echo "ERROR: Missing extension executable in $extension" >&2
+              exit 1
+            fi
+          done
           codesign --force --deep --sign - "$SAFARI_APP"
-          mkdir -p ../build/out
-          ditto -c -k --sequesterRsrc --keepParent "$SAFARI_APP" ../build/out/VoiceInput-Safari-Extension-macOS-unsigned.zip
-          ls -lh ../build/out/VoiceInput-Safari-Extension-macOS-unsigned.zip
+          codesign --verify --deep --strict "$SAFARI_APP"
+          mkdir -p build/out
+          ditto -c -k --sequesterRsrc --keepParent "$SAFARI_APP" build/out/VoiceInput-Safari-Extension-macOS-unsigned.zip
+          ls -lh build/out/VoiceInput-Safari-Extension-macOS-unsigned.zip
 
       - name: Upload Safari macOS Extension App Artifact
         uses: actions/upload-artifact@v4
