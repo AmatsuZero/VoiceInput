@@ -45,7 +45,7 @@ func ProbeClaudeBinary(ctx context.Context, bin string) protocol.AgentAvailabili
 
 	verCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	verOut, err := exec.CommandContext(verCtx, path, "--version").CombinedOutput()
+	verOut, err := exec.CommandContext(verCtx, path, "--version").Output()
 	if err != nil {
 		av.Status = "not_installed"
 		av.Reason = "failed to execute claude --version"
@@ -89,7 +89,7 @@ func ProbeCodexBinary(ctx context.Context, bin string) protocol.AgentAvailabilit
 
 	verCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	verOut, err := exec.CommandContext(verCtx, path, "--version").CombinedOutput()
+	verOut, err := exec.CommandContext(verCtx, path, "--version").Output()
 	if err != nil {
 		av.Status = "not_installed"
 		av.Reason = "failed to execute codex --version"

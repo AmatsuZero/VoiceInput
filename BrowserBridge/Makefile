@@ -6,7 +6,7 @@ LDFLAGS := -s -w -X $(MODULE)/internal/config.Version=$(VERSION)
 
 GO_ENV := CGO_ENABLED=0 GOTELEMETRY=off
 
-.PHONY: all build build-darwin build-windows test test-race clean verify-stage1
+.PHONY: all build build-darwin build-windows test test-race clean verify-stage1 verify-all
 
 all: build-darwin
 
@@ -29,6 +29,9 @@ test-race:
 
 verify-stage1: test-race build-darwin build-windows
 	@echo "Stage 1 verification passed (darwin/arm64 + windows/amd64 + windows/arm64, zero CGO)."
+
+verify-all: test-race build-darwin build-windows
+	@echo "All stages verified (race tests + darwin/arm64 + windows/amd64 + windows/arm64 zero-CGO binaries)."
 
 clean:
 	rm -rf $(DIST_DIR)
