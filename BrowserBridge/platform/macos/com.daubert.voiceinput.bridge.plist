@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.daubert.voiceinput.bridge</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Applications/VoiceInput.app/Contents/Helpers/voiceinput-bridge</string>
+        <string>daemon</string>
+    </array>
+    <!-- Only restart on unexpected non-zero crash; clean user stop & 60s/3-crash breaker exit 0 to prevent resurrection. -->
+    <key>KeepAlive</key>
+    <dict>
+        <key>Crashed</key>
+        <true/>
+    </dict>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+    <key>RunAtLoad</key>
+    <false/>
+</dict>
+</plist>

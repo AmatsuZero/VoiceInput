@@ -22,6 +22,7 @@ import (
 	"github.com/daubert/voiceinput/browser-bridge/internal/protocol"
 	"github.com/daubert/voiceinput/browser-bridge/internal/safety"
 	"github.com/daubert/voiceinput/browser-bridge/internal/shim"
+	"github.com/daubert/voiceinput/browser-bridge/internal/voice"
 )
 
 func main() {
@@ -70,6 +71,7 @@ type daemonApp struct {
 	leases         *mcpserver.LeaseManager
 	mcpCore        *mcpserver.Core
 	orchestrator   *agent.Orchestrator
+	voiceProvider  voice.Provider
 	wsPort         int
 	exePath        string
 
@@ -218,6 +220,7 @@ func runDaemon(args []string) int {
 		safetyGate:      safetyGate,
 		leases:          leaseMgr,
 		mcpCore:         mcpCore,
+		voiceProvider:   buildVoiceProvider(cfg),
 		exePath:         exePath,
 		shutdownReason:  lifecycle.ExitCleanShutdown,
 		shutdownCh:      make(chan struct{}),
@@ -246,6 +249,21 @@ func runDaemon(args []string) int {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	app.voiceProvider.SetStatusCallback(func(avail bool, reason protocol.ErrorCode) {
+		if app.gwServer == nil {
+			return
+		}
+		env, err := protocol.NewEnvelope(protocol.TypeVoiceStatus, protocol.VoiceStatusPayload{
+			VoiceAvailable: avail,
+			Reason:         reason,
+		})
+		if err == nil {
+			app.gwServer.Registry().Broadcast(env)
+		}
+	})
+	app.voiceProvider.Start(ctx)
+	defer app.voiceProvider.Close()
 
 	// Non-blocking background Fail-Closed probe of local Claude Code & Codex CLIs.
 	go orch.ProbeAgents(ctx)
@@ -345,7 +363,7 @@ func (a *daemonApp) Health(_ context.Context) (control.HealthResult, error) {
 		ProtocolVersion: config.ProtocolVersion,
 		WSPort:          a.wsPort,
 		RSSBytes:        ms.Sys,
-		VoiceAvailable:  a.cfg.MockVoice,
+		VoiceAvailable:  a.voiceAvailable(),
 		ConnectedCount:  connCount,
 		ActiveTask:      a.leases.ActiveSummary(),
 		AvailableAgents: a.availableAgents(),
@@ -387,10 +405,24 @@ func (a *daemonApp) buildHelloAck() protocol.HelloAckPayload {
 		ProtocolVersion: config.ProtocolVersion,
 		DaemonVersion:   config.Version,
 		AvailableAgents: a.availableAgents(),
-		VoiceAvailable:  a.cfg.MockVoice,
+		VoiceAvailable:  a.voiceAvailable(),
 		ActiveTask:      a.leases.ActiveSummary(),
 		InterruptedTask: interrupted,
 	}
+}
+
+func (a *daemonApp) voiceAvailable() bool {
+	if a.voiceProvider == nil {
+		return false
+	}
+	return a.voiceProvider.Available()
+}
+
+func buildVoiceProvider(cfg config.DaemonConfig) voice.Provider {
+	if cfg.MockVoice {
+		return voice.NewMockClient()
+	}
+	return voice.NewIPCClient(cfg.Paths.VoiceSocket, cfg.Paths.VoiceTokenFile)
 }
 
 func (a *daemonApp) availableAgents() []protocol.AgentAvailability {
@@ -457,6 +489,37 @@ func (a *daemonApp) handleExtensionEnvelope(ctx context.Context, clientID string
 			if cur := a.leases.Active(); cur != nil && cur.TaskID == su.TaskID {
 				cur.Scope.MergeUserApprovedTabs(su.AllowedTabIDs)
 			}
+		}
+	case protocol.TypeVoiceStart:
+		var req protocol.VoiceControlPayload
+		if err := env.DecodePayload(&req); err == nil && a.voiceProvider != nil {
+			if err := a.voiceProvider.StartDictation(ctx, req, func(ev protocol.VoiceTranscriptPayload) {
+				if a.gwServer == nil {
+					return
+				}
+				outEnv, err := protocol.NewEnvelope(protocol.TypeVoiceTranscript, ev)
+				if err == nil {
+					_ = a.gwServer.Registry().SendTo(clientID, outEnv)
+				}
+			}); err != nil && a.gwServer != nil {
+				outEnv, _ := protocol.NewEnvelope(protocol.TypeVoiceTranscript, protocol.VoiceTranscriptPayload{
+					RequestID: req.RequestID,
+					Kind:      "error",
+					Code:      protocol.ErrVoiceUnavailable,
+					Message:   err.Error(),
+				})
+				_ = a.gwServer.Registry().SendTo(clientID, outEnv)
+			}
+		}
+	case protocol.TypeVoiceStop:
+		var req protocol.VoiceControlPayload
+		if err := env.DecodePayload(&req); err == nil && a.voiceProvider != nil {
+			_ = a.voiceProvider.StopDictation(req.RequestID)
+		}
+	case protocol.TypeVoiceCancel:
+		var req protocol.VoiceControlPayload
+		if err := env.DecodePayload(&req); err == nil && a.voiceProvider != nil {
+			_ = a.voiceProvider.CancelDictation(req.RequestID)
 		}
 	}
 }
