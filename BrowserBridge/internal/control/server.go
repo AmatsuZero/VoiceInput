@@ -11,11 +11,21 @@ import (
 	"github.com/daubert/voiceinput/browser-bridge/internal/logging"
 )
 
+// StreamHandler takes ownership of a raw control socket connection after an attach preamble.
+type StreamHandler func(ctx context.Context, conn net.Conn)
+
+const (
+	MethodAttachNativeHost = "internal.attach_native_host"
+	MethodAttachMCPStdio   = "internal.attach_mcp_stdio"
+)
+
 // Server serves NDJSON JSON-RPC 2.0 over daemon.sock / Windows Named Pipe.
 type Server struct {
-	addr    string
-	handler Handler
-	logger  *logging.RedactedLogger
+	addr           string
+	handler        Handler
+	logger         *logging.RedactedLogger
+	onAttachNative StreamHandler
+	onAttachMCP    StreamHandler
 
 	mu     sync.Mutex
 	ln     net.Listener
@@ -30,6 +40,14 @@ func NewServer(addr string, handler Handler, logger *logging.RedactedLogger) *Se
 		handler: handler,
 		logger:  logger,
 	}
+}
+
+// SetStreamHandlers registers upgrade handlers for thin shims (native-host and mcp-stdio).
+func (s *Server) SetStreamHandlers(nativeHandler, mcpHandler StreamHandler) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onAttachNative = nativeHandler
+	s.onAttachMCP = mcpHandler
 }
 
 // Start opens the local socket/pipe and starts accepting connections in a background goroutine.
@@ -111,6 +129,31 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 				Error:   &RPCError{Code: -32700, Message: "parse error"},
 			})
 			continue
+		}
+		if req.Method == MethodAttachNativeHost || req.Method == MethodAttachMCPStdio {
+			s.mu.Lock()
+			var sh StreamHandler
+			if req.Method == MethodAttachNativeHost {
+				sh = s.onAttachNative
+			} else {
+				sh = s.onAttachMCP
+			}
+			s.mu.Unlock()
+			if sh == nil {
+				_ = enc.Encode(RPCResponse{
+					JSONRPC: "2.0",
+					ID:      req.ID,
+					Error:   &RPCError{Code: -32601, Message: "stream handler not registered"},
+				})
+				return
+			}
+			_ = enc.Encode(RPCResponse{
+				JSONRPC: "2.0",
+				ID:      req.ID,
+				Result:  map[string]bool{"attached": true},
+			})
+			sh(ctx, conn)
+			return
 		}
 		resp := s.dispatch(ctx, req)
 		if req.ID != nil {

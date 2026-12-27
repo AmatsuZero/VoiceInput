@@ -2,11 +2,8 @@ package main
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/signal"
 	"runtime"
@@ -16,9 +13,12 @@ import (
 
 	"github.com/daubert/voiceinput/browser-bridge/internal/config"
 	"github.com/daubert/voiceinput/browser-bridge/internal/control"
+	"github.com/daubert/voiceinput/browser-bridge/internal/driver"
+	"github.com/daubert/voiceinput/browser-bridge/internal/gateway"
 	"github.com/daubert/voiceinput/browser-bridge/internal/lifecycle"
 	"github.com/daubert/voiceinput/browser-bridge/internal/logging"
 	"github.com/daubert/voiceinput/browser-bridge/internal/protocol"
+	"github.com/daubert/voiceinput/browser-bridge/internal/shim"
 )
 
 func main() {
@@ -60,6 +60,9 @@ type daemonApp struct {
 	logger         *logging.RedactedLogger
 	lifecycleStore *lifecycle.Store
 	journalStore   *lifecycle.JournalStore
+	pairing        *gateway.PairingManager
+	gwServer       *gateway.Server
+	browserDriver  *driver.WebExtensionDriver
 	wsPort         int
 	exePath        string
 
@@ -151,18 +154,37 @@ func runDaemon(args []string) int {
 		})
 	}
 
-	wsPort := cfg.WSPort
-	if wsPort == 0 {
-		wsPort = config.DefaultPortMin
-	}
 	exePath, _ := os.Executable()
+
+	pairingMgr, err := gateway.NewPairingManager(
+		cfg.Paths.PairedClients,
+		cfg.Paths.ExternalToken,
+		cfg.Paths.AppGroupDir,
+		nil,
+	)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "init pairing manager: %v\n", err)
+		return 1
+	}
+
+	registry := gateway.NewClientRegistry()
+	webDriver := driver.NewWebExtensionDriver(registry)
+	registry.SetLifecycleHooks(
+		func(info gateway.ClientInfo, _ protocol.HelloPayload) {
+			webDriver.NotifyClientConnected(info.ClientInstanceID)
+		},
+		func(clientID string) {
+			webDriver.NotifyClientDisconnected(clientID)
+		},
+	)
 
 	app := &daemonApp{
 		cfg:             cfg,
 		logger:          logger,
 		lifecycleStore:  lcStore,
 		journalStore:    journalStore,
-		wsPort:          wsPort,
+		pairing:         pairingMgr,
+		browserDriver:   webDriver,
 		exePath:         exePath,
 		shutdownReason:  lifecycle.ExitCleanShutdown,
 		shutdownCh:      make(chan struct{}),
@@ -172,7 +194,24 @@ func runDaemon(args []string) int {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	gwSrv := gateway.NewServer(gateway.Options{
+		Pairing:     pairingMgr,
+		Registry:    registry,
+		Logger:      logger,
+		AckProvider: app.buildHelloAck,
+		OnMessage:   app.handleExtensionEnvelope,
+	})
+	boundPort, err := gwSrv.Start(ctx, cfg.WSPort)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "start gateway server: %v\n", err)
+		return 1
+	}
+	defer gwSrv.Close()
+	app.gwServer = gwSrv
+	app.wsPort = boundPort
+
 	ctrlSrv := control.NewServer(cfg.Paths.ControlSocket, app, logger)
+	ctrlSrv.SetStreamHandlers(gwSrv.ServeNativeStream, nil)
 	if err := ctrlSrv.Start(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "start control server: %v\n", err)
 		return 1
@@ -181,7 +220,7 @@ func runDaemon(args []string) int {
 
 	rtInfo := lifecycle.RuntimeInfo{
 		PID:             os.Getpid(),
-		WSPort:          wsPort,
+		WSPort:          boundPort,
 		ControlSock:     cfg.Paths.ControlSocket,
 		ProtocolVersion: config.ProtocolVersion,
 		Version:         config.Version,
@@ -238,6 +277,10 @@ func (a *daemonApp) Health(_ context.Context) (control.HealthResult, error) {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 	st, _ := a.lifecycleStore.Load()
+	connCount := 0
+	if a.gwServer != nil {
+		connCount = a.gwServer.Registry().Count()
+	}
 	return control.HealthResult{
 		OK:              true,
 		PID:             os.Getpid(),
@@ -246,7 +289,7 @@ func (a *daemonApp) Health(_ context.Context) (control.HealthResult, error) {
 		WSPort:          a.wsPort,
 		RSSBytes:        ms.Sys,
 		VoiceAvailable:  a.cfg.MockVoice,
-		ConnectedCount:  0,
+		ConnectedCount:  connCount,
 		ActiveTask:      nil,
 		AvailableAgents: []protocol.AgentAvailability{},
 		CircuitBreaker:  st.CircuitBreaker,
@@ -255,13 +298,57 @@ func (a *daemonApp) Health(_ context.Context) (control.HealthResult, error) {
 }
 
 func (a *daemonApp) GetPairingCode(_ context.Context) (control.PairingCodeResult, error) {
-	return control.PairingCodeResult{Active: false}, nil
+	if a.pairing == nil {
+		return control.PairingCodeResult{Active: false}, nil
+	}
+	active, code, exp := a.pairing.CurrentCode()
+	if !active {
+		var err error
+		code, exp, err = a.pairing.EnsureActiveCode()
+		if err != nil {
+			return control.PairingCodeResult{}, err
+		}
+		active = true
+	}
+	return control.PairingCodeResult{
+		Active:           active,
+		Code:             code,
+		ExpiresInSeconds: exp,
+	}, nil
+}
+
+func (a *daemonApp) buildHelloAck() protocol.HelloAckPayload {
+	a.mu.Lock()
+	interrupted := a.interruptedTask
+	a.mu.Unlock()
+	return protocol.HelloAckPayload{
+		ProtocolVersion: config.ProtocolVersion,
+		DaemonVersion:   config.Version,
+		AvailableAgents: []protocol.AgentAvailability{},
+		VoiceAvailable:  a.cfg.MockVoice,
+		ActiveTask:      nil,
+		InterruptedTask: interrupted,
+	}
+}
+
+func (a *daemonApp) handleExtensionEnvelope(_ context.Context, _ string, env protocol.Envelope) {
+	switch env.Type {
+	case protocol.TypeCommandResult:
+		var res protocol.CommandResultPayload
+		if err := env.DecodePayload(&res); err == nil && a.browserDriver != nil {
+			a.browserDriver.HandleCommandResult(res)
+		}
+	}
 }
 
 func (a *daemonApp) GetMCPConfig(_ context.Context) (control.MCPConfigResult, error) {
 	cmdPath := a.exePath
 	if cmdPath == "" {
 		cmdPath = "/Applications/VoiceInput.app/Contents/Helpers/voiceinput-bridge"
+	}
+	extTok := ""
+	if a.pairing != nil {
+		extTok = a.pairing.ExternalMCPToken()
 	}
 	return control.MCPConfigResult{
 		StdioConfig: map[string]any{
@@ -273,11 +360,15 @@ func (a *daemonApp) GetMCPConfig(_ context.Context) (control.MCPConfigResult, er
 			},
 		},
 		HTTPURL:        fmt.Sprintf("http://127.0.0.1:%d/mcp", a.wsPort),
+		ExternalToken:  extTok,
 		RecommendedCmd: fmt.Sprintf("%s mcp-stdio", cmdPath),
 	}, nil
 }
 
 func (a *daemonApp) ResetPairings(_ context.Context) error {
+	if a.pairing != nil {
+		return a.pairing.ResetPairings()
+	}
 	return nil
 }
 
@@ -297,41 +388,19 @@ func (a *daemonApp) Shutdown(_ context.Context, reason string) error {
 	return nil
 }
 
-// runNativeHostShim implements the thin Chrome Native Messaging shim lifecycle gate (§4.2 / §4.3).
-// Stage 2 connects full Wire v1 bidirectional forwarding on top of this gate.
+// runNativeHostShim implements the thin Chrome Native Messaging shim (§4.2 / §4.3 / §7.2).
 func runNativeHostShim(args []string) int {
 	cfg, err := config.ParseDaemonFlags("native-host", args, os.Stderr)
 	if err != nil {
 		return 2
 	}
 	exePath, _ := os.Executable()
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	_, blocked, err := control.EnsureDaemonReady(ctx, cfg.Paths, exePath, nil)
-	if err != nil {
-		if blocked != nil {
-			env, envErr := protocol.NewEnvelope(protocol.TypeServiceStatus, blocked)
-			if envErr == nil {
-				if raw, encErr := env.Encode(); encErr == nil {
-					_ = writeNativeMessagingFrame(os.Stdout, raw)
-				}
-			}
-			return 0
-		}
+	if err := shim.RunNativeHost(ctx, cfg.Paths, exePath, os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "native-host shim error: %v\n", err)
 		return 1
-	}
-
-	// Emit ready status frame for Stage 1 verification; Stage 2 replaces with live stream pump.
-	env, err := protocol.NewEnvelope(protocol.TypeServiceStatus, protocol.ServiceStatusPayload{
-		State:   "ready",
-		Message: "voiceinput-bridge daemon ready",
-	})
-	if err == nil {
-		if raw, encErr := env.Encode(); encErr == nil {
-			_ = writeNativeMessagingFrame(os.Stdout, raw)
-		}
 	}
 	return 0
 }
@@ -365,19 +434,6 @@ func runMCPStdioShim(args []string) int {
 		return 1
 	}
 	return 0
-}
-
-func writeNativeMessagingFrame(w io.Writer, payload []byte) error {
-	if len(payload) > protocol.MaxMessageBytes {
-		return errors.New("native messaging frame exceeds 800KB limit")
-	}
-	var lenBuf [4]byte
-	binary.LittleEndian.PutUint32(lenBuf[:], uint32(len(payload)))
-	if _, err := w.Write(lenBuf[:]); err != nil {
-		return err
-	}
-	_, err := w.Write(payload)
-	return err
 }
 
 func emitReadyLine(obj map[string]any) {
