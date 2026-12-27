@@ -60,7 +60,7 @@
 
 - [x] `make preflight BASE=origin/main`，按仓库流程独立审查隐私、协议、并发和生命周期，运行 scoped simplify，重跑受影响的构建和测试。
 - [x] 在 `tasks.md` 仅勾选证据已齐的 Phase 0 项。将 TypeScript、Go、P2P、Chromium、macOS 安装包和启动证据关联到验收提交。
-- [ ] 准备独立可评审的 Phase 0 变更。将已实施范围和 Phase 1–3 后续任务保留在当前 OpenSpec change 中，等待合并评审。
+- [x] 准备独立可评审的 Phase 0 变更。将已实施范围和 Phase 1–3 后续任务保留在当前 OpenSpec change 中，等待合并评审。
 
 ## 验收记录
 
@@ -69,7 +69,7 @@
 | 主线 Preview | `edea1a1` 的 GitHub Actions run `52075235276` 成功。下载全部 7 个公开 ZIP，`SHA256SUMS.txt` 7/7 通过。两份 macOS ZIP 解包通过，应用和 Safari 包装器的严格深层 ad-hoc 签名验证通过。 |
 | Go 与 MCP | `go vet ./...`、`go test -race -count=1 ./...`；macOS arm64 与 Windows amd64/arm64 零 CGO 构建。真实 stdio MCP 验证 17 个旧工具和精确输入 schema 不变，新增 6 个 `app_*`。桌面与浏览器各自只能结束本宿主的会话。控制面订阅覆盖首帧、去重推送、取消、关闭、旧版 `-32601`、健康检查和两个 shim。 |
 | 共享 UI | 无 `node_modules` 的导出 checkout 通过 pnpm 12 `--offline --frozen-lockfile`，离线 HUD 和三个扩展构建通过。共享 UI Biome、两套 TypeScript、共享 UI 6/6、扩展 37/37、契约验证和 P2P 10/10 通过。真实 Chromium 加载 MV3，和真实 Bridge 完成配对、MCP snapshot/click/screenshot。Safari/Firefox 通过构建、契约和 P2P；桌面宿主交互尚未实测。扩展全目录 Biome 在基线已有 54 错误、17 警告，本次改动路径通过 Biome。 |
-| macOS App | 隔离 Xcode Release 构建和 ad-hoc ZIP 签名验证通过，包内 `VoiceInput`、`voiceinput-mcp`、Go helper 与离线 HUD 齐全。`WKWebView.loadFileURL` 挂载 HUD 成功。隔离 Swift observer 使用包内 helper 和真实旧 helper，验证冷启动、单例复用、正常断线重连、观察进程退出后 MCP 可用、旧版降级与自然退出后接替、显式停止和崩溃保护。空闲 RSS 约 13.5 MiB。App 启动入口已编译，观察场景在独立 Swift 进程运行。 |
+| macOS App | `0233985` 的隔离 Xcode Release 候选包通过 ad-hoc 签名、ZIP 完整性及解包后的 `codesign --verify --deep --strict`。解包后的 `VoiceInput`、`voiceinput-mcp` 和 Go helper 均可执行，`WKWebView.loadFileURL` 成功挂载包内离线 HUD。隔离 Swift observer 使用包内 helper 和真实旧 helper，验证冷启动、单例复用、正常断线重连、观察进程退出后 MCP 可用、旧版降级与自然退出后接替、显式停止和崩溃保护。空闲 RSS 约 13.5 MiB。App 启动入口已编译，观察场景在独立 Swift 进程运行。 |
 | 仓库门禁 | `make preflight BASE=origin/main` 0 blocker；Harness 29/29；SwiftPM 20/20。独立审查确认宿主租约隔离与 HUD 文件加载修复，结论为 APPROVE。 |
 
 Phase 1 接入真实桌面驱动前，需要验证 checkpoint 回滚的会话所有权与本地确认，以及宿主操作并发停止语义。
