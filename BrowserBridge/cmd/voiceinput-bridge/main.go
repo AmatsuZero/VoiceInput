@@ -17,6 +17,7 @@ import (
 	"github.com/daubert/voiceinput/browser-bridge/internal/gateway"
 	"github.com/daubert/voiceinput/browser-bridge/internal/lifecycle"
 	"github.com/daubert/voiceinput/browser-bridge/internal/logging"
+	"github.com/daubert/voiceinput/browser-bridge/internal/agent"
 	"github.com/daubert/voiceinput/browser-bridge/internal/mcpserver"
 	"github.com/daubert/voiceinput/browser-bridge/internal/protocol"
 	"github.com/daubert/voiceinput/browser-bridge/internal/safety"
@@ -68,6 +69,7 @@ type daemonApp struct {
 	safetyGate     *safety.Gate
 	leases         *mcpserver.LeaseManager
 	mcpCore        *mcpserver.Core
+	orchestrator   *agent.Orchestrator
 	wsPort         int
 	exePath        string
 
@@ -142,8 +144,10 @@ func runDaemon(args []string) int {
 
 	// Step 3: Recover any interrupted task checkpoint & clean verified orphan Agent process groups.
 	journalStore := lifecycle.NewJournalStore(cfg.Paths.TaskJournalFile, nil)
+	var recoveredEntry *lifecycle.TaskJournalEntry
 	var interrupted *protocol.InterruptedTaskSummary
 	if recovered, killedOrphan, jerr := journalStore.RecoverOrphan(); jerr == nil && recovered != nil {
+		recoveredEntry = recovered
 		interrupted = &protocol.InterruptedTaskSummary{
 			TaskID:              recovered.TaskID,
 			SessionID:           recovered.SessionID,
@@ -221,8 +225,30 @@ func runDaemon(args []string) int {
 	}
 	mcpCore.SetAuditHandler(app.handleToolAudit)
 
+	orch := agent.NewOrchestrator(agent.OrchestratorOptions{
+		WorkspacesRoot: cfg.Paths.WorkspacesDir,
+		MCPURLProvider: func() string {
+			return fmt.Sprintf("http://127.0.0.1:%d/mcp", app.wsPort)
+		},
+		Registry:        registry,
+		Leases:          leaseMgr,
+		Driver:          webDriver,
+		Gate:            safetyGate,
+		Journal:         journalStore,
+		Logger:          logger,
+		InitialRecovery: recoveredEntry,
+		Adapters: []agent.Adapter{
+			agent.NewClaudeCodeAdapter(""),
+			agent.NewCodexAdapter(""),
+		},
+	})
+	app.orchestrator = orch
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	// Non-blocking background Fail-Closed probe of local Claude Code & Codex CLIs.
+	go orch.ProbeAgents(ctx)
 
 	gwSrv := gateway.NewServer(gateway.Options{
 		Pairing:     pairingMgr,
@@ -322,7 +348,7 @@ func (a *daemonApp) Health(_ context.Context) (control.HealthResult, error) {
 		VoiceAvailable:  a.cfg.MockVoice,
 		ConnectedCount:  connCount,
 		ActiveTask:      a.leases.ActiveSummary(),
-		AvailableAgents: []protocol.AgentAvailability{},
+		AvailableAgents: a.availableAgents(),
 		CircuitBreaker:  st.CircuitBreaker,
 		LogPath:         a.logger.CurrentLogPath(),
 	}, nil
@@ -352,18 +378,45 @@ func (a *daemonApp) buildHelloAck() protocol.HelloAckPayload {
 	a.mu.Lock()
 	interrupted := a.interruptedTask
 	a.mu.Unlock()
+	if a.orchestrator != nil {
+		if cur := a.orchestrator.InterruptedSummary(); cur != nil {
+			interrupted = cur
+		}
+	}
 	return protocol.HelloAckPayload{
 		ProtocolVersion: config.ProtocolVersion,
 		DaemonVersion:   config.Version,
-		AvailableAgents: []protocol.AgentAvailability{},
+		AvailableAgents: a.availableAgents(),
 		VoiceAvailable:  a.cfg.MockVoice,
 		ActiveTask:      a.leases.ActiveSummary(),
 		InterruptedTask: interrupted,
 	}
 }
 
-func (a *daemonApp) handleExtensionEnvelope(_ context.Context, _ string, env protocol.Envelope) {
+func (a *daemonApp) availableAgents() []protocol.AgentAvailability {
+	if a.orchestrator == nil {
+		return []protocol.AgentAvailability{}
+	}
+	return a.orchestrator.AvailableAgents()
+}
+
+func (a *daemonApp) handleExtensionEnvelope(ctx context.Context, clientID string, env protocol.Envelope) {
 	switch env.Type {
+	case protocol.TypeTaskStart:
+		var req protocol.TaskStartPayload
+		if err := env.DecodePayload(&req); err == nil && a.orchestrator != nil {
+			go a.orchestrator.StartTask(ctx, clientID, req)
+		}
+	case protocol.TypeTaskResume:
+		var req protocol.TaskResumePayload
+		if err := env.DecodePayload(&req); err == nil && a.orchestrator != nil {
+			go a.orchestrator.ResumeInterruptedTask(ctx, clientID, req)
+		}
+	case protocol.TypeTaskDiscard:
+		var req protocol.TaskDiscardPayload
+		if err := env.DecodePayload(&req); err == nil && a.orchestrator != nil {
+			a.orchestrator.DiscardInterruptedTask(req.TaskID)
+		}
 	case protocol.TypeCommandResult:
 		var res protocol.CommandResultPayload
 		if err := env.DecodePayload(&res); err == nil && a.browserDriver != nil {
@@ -391,8 +444,12 @@ func (a *daemonApp) handleExtensionEnvelope(_ context.Context, _ string, env pro
 		}
 	case protocol.TypeTaskCancel:
 		var st protocol.TaskCancelPayload
-		if err := env.DecodePayload(&st); err == nil && a.leases != nil {
-			a.leases.StopActiveTask(st.TaskID, "stopped_by_user")
+		if err := env.DecodePayload(&st); err == nil {
+			if a.orchestrator != nil {
+				a.orchestrator.CancelTask(st.TaskID, st.Reason)
+			} else if a.leases != nil {
+				a.leases.StopActiveTask(st.TaskID, "stopped_by_user")
+			}
 		}
 	case protocol.TypeTaskScopeUpdate:
 		var su protocol.TaskScopeUpdatePayload
@@ -464,6 +521,9 @@ func (a *daemonApp) ResetPairings(_ context.Context) error {
 }
 
 func (a *daemonApp) StopActiveTask(_ context.Context) (bool, error) {
+	if a.orchestrator != nil {
+		return a.orchestrator.CancelTask("", "stopped_by_rpc"), nil
+	}
 	if a.leases != nil {
 		return a.leases.StopActiveTask("", "stopped_by_rpc"), nil
 	}

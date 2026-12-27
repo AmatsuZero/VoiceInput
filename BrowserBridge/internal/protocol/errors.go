@@ -32,6 +32,9 @@ const (
 	ErrPairingRequired         ErrorCode = "PAIRING_REQUIRED"
 	ErrPairingLocked           ErrorCode = "PAIRING_LOCKED"
 	ErrInvalidMessage          ErrorCode = "INVALID_MESSAGE"
+	ErrAgentNotInstalled       ErrorCode = "AGENT_NOT_INSTALLED"
+	ErrAgentSandboxUnsupported ErrorCode = "AGENT_SANDBOX_UNSUPPORTED"
+	ErrAgentCrashed            ErrorCode = "AGENT_CRASHED"
 )
 
 // CodedError represents a structured error with an ErrorCode and human-readable detail.

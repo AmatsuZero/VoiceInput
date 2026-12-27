@@ -110,6 +110,17 @@ func (r *ClientRegistry) TouchPong(clientInstanceID string) {
 	r.mu.Unlock()
 }
 
+// Get returns ClientInfo for a specific connected clientInstanceID.
+func (r *ClientRegistry) Get(clientInstanceID string) (ClientInfo, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	entry, ok := r.clients[clientInstanceID]
+	if !ok {
+		return ClientInfo{}, false
+	}
+	return entry.info, true
+}
+
 // Count returns the number of connected browser extension instances.
 func (r *ClientRegistry) Count() int {
 	r.mu.RLock()
