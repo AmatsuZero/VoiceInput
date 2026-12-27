@@ -149,6 +149,16 @@ test('check-staged.sh catches dirty Swift formatting and passes after swiftforma
 // ---------------------------------------------------------------------------
 console.log('\n[3] Runtime Hook Policy Engine (Claude Code / Codex / Gemini CLI)');
 
+// Build an isolated temporary worktree fixture so tests pass identically on `main` or inside any worktree.
+const hookFixtureMain = initTempGitRepo('main');
+const hookFixtureWt = path.join(hookFixtureMain, '.worktrees/demo');
+fs.mkdirSync(path.join(hookFixtureMain, '.worktrees'), { recursive: true });
+execFileSync('git', ['worktree', 'add', '-b', 'feat/demo', hookFixtureWt, 'main'], {
+  cwd: hookFixtureMain,
+  stdio: 'ignore',
+});
+
+try {
 for (const agent of ['claude', 'codex', 'gemini']) {
   const shellTool = agent === 'gemini' ? 'run_shell_command' : 'Bash';
   const readTool = agent === 'gemini' ? 'read_file' : 'Read';
@@ -165,7 +175,7 @@ for (const agent of ['claude', 'codex', 'gemini']) {
 
   test(`[${agent}] Tier 1 blocks xcodebuild missing -derivedDataPath in worktree`, () => {
     const out = runHook(agent, 'pre-tool', {
-      cwd: REPO_ROOT,
+      cwd: hookFixtureWt,
       tool_name: shellTool,
       tool_input: { command: 'xcodebuild -project VoiceInput.xcodeproj -scheme VoiceInput build' },
     });
@@ -174,14 +184,14 @@ for (const agent of ['claude', 'codex', 'gemini']) {
 
   test(`[${agent}] Tier 1 allows safe xcodebuild with local -derivedDataPath & readonly -version`, () => {
     const ok1 = runHook(agent, 'pre-tool', {
-      cwd: REPO_ROOT,
+      cwd: hookFixtureWt,
       tool_name: shellTool,
-      tool_input: { command: `xcodebuild -project VoiceInput.xcodeproj -scheme VoiceInput -derivedDataPath "${REPO_ROOT}/DerivedData" build` },
+      tool_input: { command: `xcodebuild -project VoiceInput.xcodeproj -scheme VoiceInput -derivedDataPath "${hookFixtureWt}/DerivedData" build` },
     });
     assert.equal(ok1, null);
 
     const ok2 = runHook(agent, 'pre-tool', {
-      cwd: REPO_ROOT,
+      cwd: hookFixtureWt,
       tool_name: shellTool,
       tool_input: { command: 'xcodebuild -version' },
     });
@@ -191,7 +201,7 @@ for (const agent of ['claude', 'codex', 'gemini']) {
   test(`[${agent}] Tier 1 blocks --no-verify, force-push main, reading .env, and cross-worktree write`, () => {
     assertDenied(
       runHook(agent, 'pre-tool', {
-        cwd: REPO_ROOT,
+        cwd: hookFixtureWt,
         tool_name: shellTool,
         tool_input: { command: 'git commit --no-verify -m "feat(app): skip"' },
       }),
@@ -199,7 +209,7 @@ for (const agent of ['claude', 'codex', 'gemini']) {
     );
     assertDenied(
       runHook(agent, 'pre-tool', {
-        cwd: REPO_ROOT,
+        cwd: hookFixtureWt,
         tool_name: shellTool,
         tool_input: { command: 'git push --force origin main' },
       }),
@@ -207,7 +217,7 @@ for (const agent of ['claude', 'codex', 'gemini']) {
     );
     assertDenied(
       runHook(agent, 'pre-tool', {
-        cwd: REPO_ROOT,
+        cwd: hookFixtureWt,
         tool_name: readTool,
         tool_input: { file_path: '.env' },
       }),
@@ -215,9 +225,9 @@ for (const agent of ['claude', 'codex', 'gemini']) {
     );
     assertDenied(
       runHook(agent, 'pre-tool', {
-        cwd: REPO_ROOT,
+        cwd: hookFixtureWt,
         tool_name: writeTool,
-        tool_input: { file_path: path.resolve(REPO_ROOT, '../../App/VoiceInputApp.swift') },
+        tool_input: { file_path: path.join(REPO_ROOT, 'App/VoiceInputApp.swift') },
       }),
       'cross-worktree write',
     );
@@ -225,9 +235,9 @@ for (const agent of ['claude', 'codex', 'gemini']) {
 
   test(`[${agent}] Tier 2 high-risk file edit (package.json) matches exact agent protocol (no ask in Codex/Gemini)`, () => {
     const out = runHook(agent, 'pre-tool', {
-      cwd: REPO_ROOT,
+      cwd: hookFixtureWt,
       tool_name: writeTool,
-      tool_input: { file_path: path.join(REPO_ROOT, 'BrowserExtension/package.json') },
+      tool_input: { file_path: path.join(hookFixtureWt, 'BrowserExtension/package.json') },
     });
     assert.ok(out);
     if (agent === 'claude') {
@@ -262,15 +272,18 @@ for (const agent of ['claude', 'codex', 'gemini']) {
 
   test(`[${agent}] Tier 3 archive edit injects additionalContext without blocking`, () => {
     const out = runHook(agent, 'pre-tool', {
-      cwd: REPO_ROOT,
+      cwd: hookFixtureWt,
       tool_name: writeTool,
-      tool_input: { file_path: path.join(REPO_ROOT, 'docs/superpowers/specs/old.md') },
+      tool_input: { file_path: path.join(hookFixtureWt, 'docs/superpowers/specs/old.md') },
     });
     assert.ok(out);
     assert.match(out.hookSpecificOutput?.additionalContext || '', /openspec\/changes/);
     assert.notEqual(out.decision, 'deny');
     assert.notEqual(out.hookSpecificOutput?.permissionDecision, 'deny');
   });
+}
+} finally {
+  fs.rmSync(hookFixtureMain, { recursive: true, force: true });
 }
 
 test('Stop / AfterAgent fast-paths clean repo, blocks privacy Blocker, and enforces 2-retry loop guard', () => {
