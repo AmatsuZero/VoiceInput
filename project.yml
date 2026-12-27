@@ -1,0 +1,98 @@
+name: VoiceInput
+options:
+  bundleIdPrefix: com.daubert.voiceinput
+  deploymentTarget:
+    macOS: "26.0"
+  xcodeVersion: "27.3"
+  createIntermediateGroups: true
+
+packages:
+  VoiceInputCore:
+    path: Packages/VoiceInputCore
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: YES
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    ENABLE_HARDENED_RUNTIME: YES
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "1B66D4C11A543CD16F44E1432A7502A7DE270B19"
+    DEVELOPMENT_TEAM: PPV4JP2JKT
+
+targets:
+  voiceinput-mcp:
+    type: tool
+    platform: macOS
+    sources:
+      - path: MCPBridge
+    dependencies:
+      - package: VoiceInputCore
+        product: VoiceInputMCP
+    settings:
+      base:
+        PRODUCT_NAME: voiceinput-mcp
+        PRODUCT_BUNDLE_IDENTIFIER: com.daubert.voiceinput.mcp
+
+  VoiceInput:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+      - path: Resources
+        type: folder
+        buildPhase: resources
+    info:
+      path: App/Info.plist
+    dependencies:
+      - package: VoiceInputCore
+        product: VoiceInputCore
+      - package: VoiceInputCore
+        product: VoiceInputMLX
+      - package: VoiceInputCore
+        product: VoiceInputMCP
+      - target: voiceinput-mcp
+        embed: true
+        copy:
+          destination: executables
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.daubert.voiceinput.app
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: ""
+        ENABLE_APP_SANDBOX: NO
+
+  VoiceInputPerformanceTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/VoiceInputPerformanceTests
+    dependencies:
+      - package: VoiceInputCore
+        product: VoiceInputCore
+      - package: VoiceInputCore
+        product: VoiceInputMLX
+      - package: VoiceInputCore
+        product: VoiceInputMCP
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.daubert.voiceinput.perf-tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  VoiceInput:
+    build:
+      targets:
+        VoiceInput: all
+        voiceinput-mcp: all
+        VoiceInputPerformanceTests: [test]
+    test:
+      config: Release
+      targets:
+        - VoiceInputPerformanceTests
+    run:
+      config: Debug

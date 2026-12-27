@@ -1,0 +1,62 @@
+{
+  "version": "1.0.0",
+  "tiers": [
+    {
+      "id": "native-zero-download",
+      "minRAMGB": 8,
+      "asrEngine": "apple-speech-analyzer",
+      "polisher": "rule-based",
+      "estimatedPeakRAMMB": 180,
+      "downloadSizeMB": 0,
+      "displayName": "系统原生极速档（0 MB）"
+    },
+    {
+      "id": "mlx-light-8gb",
+      "minRAMGB": 8,
+      "asrEngine": "mlx-qwen3-asr-0.6b-4bit",
+      "polisher": "mlx-qwen3-0.6b-4bit",
+      "estimatedPeakRAMMB": 950,
+      "downloadSizeMB": 780,
+      "displayName": "本地轻量中文档（8 GB 内存推荐）"
+    },
+    {
+      "id": "mlx-high-16gb",
+      "minRAMGB": 16,
+      "asrEngine": "mlx-qwen3-asr-1.7b-4bit",
+      "polisher": "mlx-qwen3-1.7b-4bit",
+      "estimatedPeakRAMMB": 2300,
+      "downloadSizeMB": 1650,
+      "displayName": "本地高精度中文档（16 GB+ 内存推荐）"
+    }
+  ],
+  "models": [
+    {
+      "id": "mlx-qwen3-asr-0.6b-4bit",
+      "kind": "asr",
+      "repo": "mlx-community/Qwen3-ASR-0.6B-4bit",
+      "sizeBytes": 420000000,
+      "sha256": "pending-verified-in-phase4"
+    },
+    {
+      "id": "mlx-qwen3-asr-1.7b-4bit",
+      "kind": "asr",
+      "repo": "mlx-community/Qwen3-ASR-1.7B-4bit",
+      "sizeBytes": 1050000000,
+      "sha256": "pending-verified-in-phase4"
+    },
+    {
+      "id": "mlx-qwen3-0.6b-4bit",
+      "kind": "polisher",
+      "repo": "mlx-community/Qwen3-0.6B-4bit",
+      "sizeBytes": 360000000,
+      "sha256": "pending-verified-in-phase4"
+    },
+    {
+      "id": "mlx-qwen3-1.7b-4bit",
+      "kind": "polisher",
+      "repo": "mlx-community/Qwen3-1.7B-4bit",
+      "sizeBytes": 600000000,
+      "sha256": "pending-verified-in-phase4"
+    }
+  ]
+}

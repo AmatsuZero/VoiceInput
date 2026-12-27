@@ -3,7 +3,7 @@
 - **日期**：2026-12-27
 - **项目规模**：完整项目（Full Project）
 - **目标平台**：第一版 macOS（Apple Silicon，macOS 26+，重点适配 macOS 27.3+ 权限体系）；架构预留多平台（Windows / Linux / iOS）扩展与未来 Rust 调用边界
-- **参考原型**：`.superpowers/brainstorm/52269-1798337339/content/interaction-v2.html`
+- **参考原型**：`.superpowers/brainstorm/52269-1798337339/content/interaction-v2.html`、`interaction-v3.html`
 
 ---
 
@@ -128,6 +128,14 @@ macOS 桌面端的通话与音频中断不像 iOS 那样全部走单一的 `AVAu
   2. **上下文同音词纠偏 + 个人口音纠错学习**：在 `PostProcessingPipeline` 中预留本地纠错规则与个人词典接口；二期可参考开源方案（如 `TypeWhisper` 的本地保守纠错学习），在用户高频修正特定口音同音错字（如“方言”误识为“谎言”）后沉淀为纯本地映射表，配合端侧润色模型做上下文纠偏，越用越适配个人发音习惯。
   3. **Benchmark 扩展**：二期验收测试集补入方言与带口音普通话子集，用于衡量模型升级的真实收益。
 
+### 4.8 本地脱敏日志与一键导出诊断包（Privacy-Safe Diagnostics）
+面向普通用户（非开发者）的日常排障，不能要求用户手动打开系统隐藏目录找日志；同时必须守住「100% 本地隐私」底线：
+1. **默认严格脱敏（零业务内容落日志）**：日志默认**严禁记录**用户的原始语音、转写正文、润色结果、剪贴板原内容与个人词典词条；仅记录结构化运行元数据（时间戳、`sessionId`、状态机流转、音频采样/底噪 dB/VAD 有效时长、引擎与模型 ID、耗时、内存 RSS 与压力等级、目标应用 Bundle ID、macOS 27.3 权限状态、错误码与中断原因）。仅在开发调试需要时提供显式「本次会话临时记录文本」开关，默认关闭且退出 App 自动复位。
+2. **双通道 + 写盘容错**：
+   - 核心层 `VoiceInputCore` 统一输出结构化事件，本地滚动落盘为 `~/Library/Logs/VoiceInput/voiceinput-YYYY-MM-DD.jsonl`（单文件 ≤ 5 MB、自动保留最近 7 天）；若磁盘满或目录只读，静默降级至内存环形日志缓冲，绝不阻塞录音或上屏。
+   - macOS 壳层同步桥接系统统一日志 `OSLog`（子系统 `com.voiceinput.app`，按 `audio / state / asr / polish / memory / hotkey / insert / interruption / storage` 分模块）。
+3. **零门槛一键导出诊断包**：用户无需手动找目录，在 **托盘轻量面板** 与 **偏好设置「27.3 权限与诊断」页** 均可一键点击「导出诊断包（已脱敏）」，通过系统保存面板（默认桌面）生成 `VoiceInput-Diagnostics-YYYYMMDD-HHMM.zip` 并在 Finder 中自动定位高亮；包内自动归集最近 48 小时脱敏滚动日志、当前设备与权限环境快照（`diagnostics-summary.json`）以及最近 3 份系统崩溃报告（`~/Library/Logs/DiagnosticReports/VoiceInput-*.ips`，如有），方便用户直接发给开发者或支持人员排查。
+
 ---
 
 ## 5. 产品交互与视觉规范（UX & Interaction）
@@ -166,8 +174,9 @@ macOS 桌面端的通话与音频中断不像 iOS 那样全部走单一的 `AVAu
   - 「100% 本地 · 零联网」隐私状态徽章；
   - 当前活跃应用的润色档位三段切换 + 「为当前应用记住此档位」开关；
   - 本地引擎状态与模型升级进度（含内存占用/释放按钮）；
+  - 当前活跃的输入麦克风显示与一键快速切换（如「MacBook 内置 / 跟随系统默认 / AirPods Pro / 外接 USB 麦」）；
   - 最近转写历史列表（含中断待恢复录音置顶卡片，支持一键复制、查看/复制原文、删除）；
-  - 热键展示与「偏好设置…」入口。
+  - 底部操作栏：热键展示、「导出诊断日志」快捷入口与「偏好设置…」入口。
 
 ### 5.4 首次启动 3 步零恐慌引导
 1. **第 1 步（必需）**：申明「100% 本机处理，零上传」，引导授予麦克风与设备端语音识别权限，立即可用系统原生 `SpeechAnalyzer`。
@@ -175,7 +184,7 @@ macOS 桌面端的通话与音频中断不像 iOS 那样全部走单一的 `AVAu
 3. **第 3 步（当场试说 + 静默升级）**：内置试说框让用户当场按 `⌥ Space` 见证口语变书面语；默认勾选「Wi‑Fi 下后台下载本地高精度中文与润色包」（按本机内存自动匹配档位），用户可取消或暂停。
 
 ### 5.5 偏好设置与自定义热键（冲突检测与兜底）
-点击菜单栏托盘面板底部的「偏好设置…」打开原生独立设置窗口，分为四个精简标签页：**快捷键与触发 / 润色与词典 / 本地模型与内存 / 权限与诊断**。
+点击菜单栏托盘面板底部的「偏好设置…」打开原生独立设置窗口，分为五个精简标签页：**快捷键与触发 / 音频与麦克风 / 润色与词典 / 本地模型与内存 / 27.3 权限与诊断**。
 
 在「快捷键与触发」页中，支持用户自由修改全局听写热键，并按四层机制处理热键冲突（兼顾普通用户防误设与 macOS 系统 API 边界）：
 1. **危险键与系统保留键拦截**：录制新热键时，拦截纯字母/数字单键以及系统基础编辑键（`⌘C/V/X/Z/A/Q/W/Tab`），防止普通用户误改后打不了字；同时读取 macOS `CopySymbolicHotKeys` 实时识别系统已占用的热键（如 Spotlight 的 `⌘Space`、切换输入法的 `⌃Space`、截屏 `⌘⇧3/4/5` 等），当场标红提示具体冲突的系统功能并阻止保存。
@@ -183,7 +192,12 @@ macOS 桌面端的通话与音频中断不像 iOS 那样全部走单一的 `AVAu
 3. **注册校验 +「试按一次验证」揪出第三方应用抢占**：macOS 不向应用开放查询其他第三方软件（如 Raycast、Alfred、微信截图）已注册热键的接口。因此保存时先检查 `RegisterEventHotKey` 是否返回占用错误；注册成功后在设置框内提供轻量**「请按一次新热键验证」**提示——若用户按下后被其他软件抢走导致本应用未收到回调，立刻提示「可能已被 Spotlight / Raycast / 微信等应用占用，建议点选下方推荐组合键」。
 4. **进阶单修饰键权限与自动回退**：用户选择单修饰键（如右 Option / 右 Shift / Fn）时，内联说明需要开启 macOS「输入监控（Input Monitoring）」权限并引导授权；若权限未授予或日后被系统重置，自动无感回退到上一次可用的组合键，并在托盘面板顶部温和提示，保证用户永远不会“按不出来”。
 5. **其他触发设置**：支持切换触发方式（混合模式 / 仅长按说话 / 仅短按切换）、取消手势（双击 `Esc` / 单击 `Esc` / 关闭），以及可选开机自启（默认关闭）。
-6. **音频与降噪设置**：在偏好设置中支持选择输入麦克风（默认跟随系统）以及环境降噪模式（`自动（推荐） / 强降噪（嘈杂环境） / 关闭（原声直通）`），并实时显示当前是否已启用系统「语音突显」。
+6. **音频与麦克风设置（独立标签页）**：
+   - **输入设备自由指定（基于 CoreAudio `DeviceUID` 持久化绑定）**：支持选择「跟随 macOS 系统默认」「MacBook 内置麦克风」「AirPods 等蓝牙耳机」或任意外接 USB/声卡麦克风，并在界面显式提示：**若平时戴 AirPods 听音乐，固定选择「MacBook 内置麦克风」可避免录音时触发蓝牙 HFP 导致音乐音质降级**。
+   - **设备断连自动回退与重连恢复**：当用户指定的蓝牙耳机或外接 USB 麦离线/拔出时，自动无感回退至内置麦克风（并在灵动岛/托盘轻提示），不会因找不到指定设备而录音失败；设备重新连接后自动恢复首选设备。
+   - **实时收音电平测试条 + 降噪配置**：提供一键「测试收音」实时电平条与底噪 dB 展示，支持切换环境降噪模式（`自动（推荐） / 强降噪（嘈杂环境） / 关闭（原声直通）`），并只读展示当前是否已开启系统「语音突显」。
+7. **日常日志与一键问题反馈（位于「权限与诊断」页）**：明确标注「默认已自动脱敏，不含任何语音或文字内容」，提供显眼的 **「一键导出诊断包 (.zip)」** 主按钮（导出后自动在 Finder 定位文件）与包含清单说明，免去普通用户手动翻目录找日志的操作成本。
+8. **本地 MCP 服务开关与配置（供 Claude Code / Codex / Cursor 等调用）**：默认关闭，开启后提供分项权限开关（允许语音听写 / 允许读取历史 / 允许读写词典与诊断日志）与一键复制 `mcpServers` JSON 或 `claude mcp add` 命令按钮。
 
 ---
 
@@ -196,7 +210,8 @@ macOS 桌面端的通话与音频中断不像 iOS 那样全部走单一的 `AVAu
 │  Layer 1: macOS App Shell (SwiftUI + AppKit)                       │
 │  DynamicIslandPanel · AnimatedTrayController · OnboardingViews     │
 │  HotkeyAdapter · TextInsertionAdapter · InterruptionMonitor        │
-│  PermissionInspector (macOS 27.3)                                  │
+│  PermissionInspector (macOS 27.3) · DiagnosticsExporter (OSLog/ZIP)│
+│  LocalMCPHost (0600 UDS IPC) ◀─── voiceinput-mcp (stdio CLI)       │
 └───────────────────────────────┬────────────────────────────────────┘
                                 │  纯值类型 Command / Event 流
                                 │  (零 AppKit/SwiftUI 类型泄漏)
@@ -208,6 +223,7 @@ macOS 桌面端的通话与音频中断不像 iOS 那样全部走单一的 `AVAu
 │  MemoryBudgetGuard (RAM 分档 + 内存压力监听 + 空闲自动卸载)          │
 │  ModelRegistry (下载 + SHA-256 校验 + 热切换)                       │
 │  HistoryStore (SQLite WAL + JSONL 降级 + iCloud 就绪 Schema)       │
+│  DiagnosticsLogger (默认脱敏滚动 JSONL + 写失败内存环形兜底)        │
 │  SyncAdapter Protocol (MVP: NoopSyncAdapter)                       │
 │  [Future C-ABI Export Facade: @_cdecl / UniFFI-ready structs]      │
 └───────────────────────────────┬────────────────────────────────────┘
@@ -246,6 +262,36 @@ macOS 桌面端的通话与音频中断不像 iOS 那样全部走单一的 `AVAu
   - 一旦焦点已离开原应用、或本次为剪贴板降级模式、或无法保证 `⌘Z` 作用域安全，自动隐藏「撤回」按钮，仅保留安全的「复制原文」操作，绝不误删用户自己的后续编辑。
 - **防首字吞音（Pre-roll Buffering）**：
   - 收到热键信号即刻启动 `AVAudioEngine` 采集并将初始音频帧缓存在 Ring Buffer，待 `SpeechAnalyzer` 或本地 ASR 管道准备就绪后一次性冲刷（flush），确保用户按下热键立刻开口的第一个字不被切掉。
+
+### 6.3 本地 MCP 服务接口设计（供 Claude Code / Codex / Cursor 等本地 Agent 调用）
+
+为让本机 AI 编程与桌面助手（如 Claude Code、Codex、Cursor 等）原生复用 `VoiceInput` 的本地听写、润色、词典与转写历史能力，同时避免重复加载大模型导致内存翻倍或静默偷录，采用 **「轻量 `stdio` 桥接 CLI + 本地私有 Unix Domain Socket」** 架构：
+
+1. **进程与通信拓扑（零网络端口暴露、共享单例内存预算）**：
+   - App 包内附带无 UI 可执行文件 `VoiceInput.app/Contents/MacOS/voiceinput-mcp`，以标准 MCP **JSON-RPC 2.0 over `stdio`** 被 Claude Code / Codex 直接拉起。
+   - `voiceinput-mcp` 通过仅限当前用户可读写的本地 Unix Domain Socket（`~/Library/Application Support/VoiceInput/run/voiceinput.sock`，权限 `0600`）与正在运行的 `VoiceInput.app` 通信，**共享同一份 `MemoryBudgetGuard`、已加载的 MLX 模型与麦克风仲裁**，杜绝双进程内存翻倍和抢麦；不监听任何 TCP/HTTP 端口，彻底杜绝局域网暴露面。
+   - 当 `VoiceInput.app` 未启动且调用只读/文件类能力（如读历史或转录本地音频）时，可返回清晰提示引导启动或按设置允许直接调用 `VoiceInputCore` 无头执行。
+2. **隐私与防偷录安全护栏**：
+   - **默认关闭（显式 Opt-in）**：普通用户安装后 MCP 服务默认关闭；在偏好设置中手动开启后才创建 UDS 监听，并提供三项细粒度权限开关：`允许触发实时听写`、`允许读取最近转写历史`、`允许管理词典与读取脱敏诊断`。
+   - **禁止静默偷录**：任何通过 MCP 发起的实时录音（`voice_dictate`）**强制唤起顶部灵动岛和托盘三道声波动态红点**，并在灵动岛显示调用方提示文案（`prompt_hint`），用户随时可双击 `Esc` 立即终止。
+   - **审计可追溯**：所有 MCP 工具调用均记录至 `DiagnosticsLogger`（仅记录工具名、耗时与结果码，默认脱敏业务正文）。
+3. **标准 MCP Tools（7 个核心工具）**：
+
+| 工具名 | 用途与典型场景 | 关键入参 | 关键出参 |
+|---|---|---|---|
+| `voice_dictate` | 唤起灵动岛进行一次实时语音听写，供 Agent 采集用户口述需求或 Code Review 意见 | `polish_mode?`, `max_duration_sec?` (默认 60 / 上限 600), `prompt_hint?`, `auto_stop_silence_sec?` | `session_id`, `final_text`, `raw_text`, `polish_mode`, `duration_ms`, `engine`, `cancelled`, `interrupted_reason?` |
+| `transcribe_audio_file` | 本地离线转写指定路径音频文件并可选润色（为二期 AI 录音笔复用同一契约） | `file_path`, `polish_mode?`, `language?` (`auto`/`zh`/`en`), `denoise?` (`auto`/`strong`/`off`) | `final_text`, `raw_text`, `duration_ms`, `vad_speech_ms`, `engine`, `model_id` |
+| `polish_text` | 复用本地已加载 MLX 润色模型/规则引擎将口语文本整理为书面语 | `text`, `polish_mode` (`light_cleanup`/`written`), `domain_terms?` | `polished_text`, `polisher`, `duration_ms` |
+| `list_recent_dictations` | 读取用户最近听写记录（如“把我刚说的话整理成 Issue”） | `limit?` (默认 10 / 上限 50), `app_bundle_id?`, `since_iso?`, `query?` | `items: [{ id, created_at, app_bundle_id, polish_mode, final_text, raw_text, duration_ms }]` |
+| `manage_dictionary` | 读写本地个人专有词典（让 Coding Agent 自动同步当前仓库的项目名/类名/人名，显著提升术语识别率） | `action` (`list`/`upsert`/`delete`), `terms?: [{ term, aliases? }]` | `count`, `terms` |
+| `get_status` | 查询应用运行状态、当前加载引擎、内存 RSS/压力、27.3 权限与待恢复录音数 | `{}` | `app_running`, `state`, `active_asr_engine`, `active_polisher`, `memory_rss_mb`, `memory_pressure`, `permissions`, `hotkey`, `pending_recoveries_count` |
+| `export_diagnostics` | 获取脱敏环境快照与最近日志，或触发导出诊断 `.zip`（便于 Agent 辅助排障） | `export_zip?`, `tail_lines?` (默认 100) | `summary`, `recent_redacted_logs`, `zip_path?` |
+
+4. **标准 MCP Resources（4 个只读上下文资源）**：
+   - `voiceinput://status`：当前引擎、内存占用与权限状态 JSON；
+   - `voiceinput://history/latest`：最近一条转写记录（受「允许读取历史」开关保护）；
+   - `voiceinput://dictionary`：本地个人专有词典 JSON；
+   - `voiceinput://diagnostics/recent`：最近 100 条已脱敏结构化日志。
 
 ---
 

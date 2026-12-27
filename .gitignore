@@ -16,6 +16,17 @@ dist/
 
 # Swift / Xcode builds
 .build/
+.swiftpm/
 DerivedData/
+build/
+*.xcodeproj
+*.xcworkspace
 *.xcuserdata/
 *.xcuserstate
+
+# Local ML models & weights cache
+Models/
+*.safetensors
+*.gguf
+*.mlmodelc/
+*.bin
