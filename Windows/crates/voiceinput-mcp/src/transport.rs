@@ -47,7 +47,7 @@ mod platform {
     use windows_sys::Win32::Security::Authorization::{
         ConvertSecurityDescriptorToStringSecurityDescriptorW,
         ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-        GetNamedSecurityInfoW, SDDL_REVISION_1, SE_KERNEL_OBJECT,
+        GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
     };
     use windows_sys::Win32::Security::{
         GetTokenInformation, TokenUser, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
@@ -120,7 +120,7 @@ mod platform {
             let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
             let err = GetNamedSecurityInfoW(
                 wide_name.as_ptr(),
-                SE_KERNEL_OBJECT,
+                SE_FILE_OBJECT,
                 DACL_SECURITY_INFORMATION,
                 ptr::null_mut(),
                 ptr::null_mut(),
